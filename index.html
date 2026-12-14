@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>포켓 헥스 – 포켓몬 보드게임 (인기 포켓몬 초안)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151926">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="포켓 헥스">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css?v=1215010246">
+<link rel="stylesheet" href="css/scene.css?v=1215010246">
+<link rel="stylesheet" href="css/fx.css?v=1215010246">
+</head>
+<body>
+
+<!-- ===== 설정 / 팀 구성 ===== -->
+<section id="setup">
+  <header class="top"><h1>포켓 헥스  <small>인기 포켓몬 308마리 초안</small></h1></header>
+  <div class="opts">
+    <label>맵 크기(중심에서 가장자리까지 칸 수) <input id="radius" type="range" min="4" max="21"> <b id="radiusV"></b></label>
+    <label>높이 블록 수 <input id="blocks" type="range" min="0" max="400"> <b id="blocksV"></b> <small id="tilesV"></small></label>
+    <label>규칙 <select id="rule"><option value="explore">탐험 (속성 주사위로 시작 1마리, 탐험으로 성장)</option><option value="free">자유 편성 (6마리 직접 구성)</option></select></label>
+    <label>모드 <select id="mode"><option value="ai">1P vs 컴퓨터</option><option value="hot">2인 번갈아 플레이</option></select></label>
+    <label><input id="ff" type="checkbox"> 아군 피해(광역 공격이 아군도 맞힘)</label>
+    <button id="startBtn" class="start">전투 시작</button> <span id="startHint" class="warn"></span>
+  </div>
+  <div id="exploreInfo" class="rules">
+    <b>탐험 규칙</b> · 시작: 각 플레이어가 속성 주사위(d20)를 굴려 나온 속성의 시작 포켓몬 1마리로 시작 · 턴마다 <b>공격 또는 탐험</b> 중 하나 ·
+    <b>탐험은 팀의 살아 있는 첫 포켓몬만</b> 할 수 있다(시작 포켓몬이 쓰러지면 다음 포켓몬) — 나머지 포켓몬은 탐험 대신 <b>특수 이벤트 카드</b>를 뽑는다 · 쓰러진 포켓몬 포함 최대 6마리 · 탐험 d6: <b>+</b> 기술 얻기 / <b>−</b> 도구 얻기 / <b>0</b> 포켓몬 걸림 → d6를 한 번 더 굴려 <b>(6 − 보유 포켓몬 수) 이하</b>면(확률 (6−수)/6) 속성 주사위로 포켓몬 획득 ·
+    속성 주사위(d20): 1~18 타입, 19 다시 굴리기, 20 타입 선택 ·
+    도구 d6: 1 상처약 · 2 진화의 돌 · 3 만병통치제 · 4 스피드업 · 5 공격업 · 6 방어업 (스피드/공격/방어업은 1회용 +1등급, 도구 사용은 행동을 소모하지 않음) · 포켓몬 카드는 진화 전 포켓몬만, 같은 계열은 한 번만 얻을 수 있음
+  </div>
+  <div class="rules" id="slotInfo">
+    기술 슬롯: <span class="sl sl-attack">공격</span>×2 · <span class="sl sl-status">변화</span>×2 · <span class="sl sl-free">자유</span>×2 (기술을 바꿔도 슬롯 종류는 유지됩니다)
+  </div>
+  <div class="teams"><div id="team0" class="team"></div><div id="team1" class="team"></div></div>
+</section>
+
+<div id="picker" class="modal hidden">
+  <div class="box">
+    <div class="ph"><input id="pickSearch" placeholder="이름 검색 (예: 피카츄)"><button id="pickClose">닫기</button></div>
+    <div id="pickGrid"></div>
+  </div>
+</div>
+
+<div id="expScene" class="hidden"></div>
+<div id="diceBig"></div>
+<div id="reveal" class="hidden"></div>
+<div id="diceTray"></div>
+<div id="choice" class="modal hidden">
+  <div class="box small"><h3 id="choiceTitle"></h3><div id="choiceSub" class="csub"></div><div id="choiceBody"></div></div>
+</div>
+
+<!-- ===== 게임 ===== -->
+<section id="game" class="hidden">
+  <div class="gtop"><b id="round"></b><div id="order"></div></div>
+  <div class="gmain">
+    <div class="boardwrap">
+      <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="gBoard"></g><g id="gFloat" style="pointer-events:none"></g></svg>
+      <div class="legend"><i style="background:#74b25e"></i>높이0 <i style="background:#d9c27a"></i>높이1 <i style="background:#b1aaa4"></i>높이2 &nbsp;|&nbsp; 낮은 곳의 적: 사거리 +1 / 높은 곳의 적: 사거리 −1</div>
+      <div id="mvBanner"></div>
+      <div id="overlay" class="hidden"><div><h2 id="overlayText"></h2><button id="again">다시 설정하기</button></div></div>
+    </div>
+    <aside>
+      <div id="active"></div>
+      <div class="actions">
+        <button id="bMove">이동</button><button id="bAtk">공격</button><button id="bExplore">탐험</button><button id="bItem">도구</button><button id="bEnd">턴 종료</button><button id="bCancel" class="mobonly">취소</button>
+      </div>
+      <div id="hint" class="hint"></div>
+      <div id="bags" class="hint"></div>
+      <div id="sub"></div>
+      <div id="aimInfo" class="aim"></div>
+      <div id="hoverInfo"></div>
+      <div id="log"></div>
+    </aside>
+  </div>
+  <div id="hand"></div>
+</section>
+
+<script src="data/game_data.js?v=1215010246"></script>
+<script src="data/bg_pokemon.js?v=1215010246"></script>
+<script src="data/explore.js?v=1215010246"></script>
+<script src="js/rules.js?v=1215010246"></script>
+<script src="js/dice.js?v=1215010246"></script>
+<script src="js/fx.js?v=1215010246"></script>
+<script src="data/abilities.js?v=1215010246"></script>
+<script src="js/abilities.js?v=1215010246"></script>
+<script src="js/scene.js?v=1215010246"></script>
+<script src="js/events.js?v=1215010246"></script>
+<script src="js/cards.js?v=1215010246"></script>
+<script src="js/game.js?v=1215010246"></script>
+<script src="js/ai.js?v=1215010246"></script>
+<script>
+// 오프라인 실행(PWA): https 주소나 ?sw 를 붙인 localhost 에서만 서비스워커를 등록한다 (개발 중 캐시 방지)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || (location.hostname === 'localhost' && /[?&]sw\b/.test(location.search)))) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
+
+
+
+
+
+

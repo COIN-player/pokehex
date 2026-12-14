@@ -1,0 +1,79 @@
+/* ===== 풀숲 탐험 연출 ===== */
+#expScene { --ts: 1; position: fixed; inset: 0; z-index: 9; overflow: hidden; opacity: 0; transition: opacity calc(.35s * var(--ts)); pointer-events: auto;
+  background: linear-gradient(#5fb0ee 0%, #8fcdf4 22%, #d2effa 42%, #e8f6c9 50%, #78b94a 51%, #2f7a2a 100%); }
+#expScene.show { opacity: 1; }
+.es-sun { position: absolute; right: 12%; top: 8%; width: 110px; height: 110px; border-radius: 50%; background: radial-gradient(#fff9c4, #ffe66d 55%, #ffe66d00 72%); filter: blur(1px); animation: essun calc(6s * var(--ts)) ease-in-out infinite alternate; }
+@keyframes essun { to { transform: scale(1.08); opacity: .9; } }
+.es-cloud { position: absolute; width: 170px; height: 46px; border-radius: 40px; background: #fff; opacity: .85; filter: blur(2px); animation: escloud linear infinite; }
+.es-cloud::before, .es-cloud::after { content: ''; position: absolute; background: #fff; border-radius: 50%; }
+.es-cloud::before { width: 70px; height: 70px; left: 24px; top: -30px; } .es-cloud::after { width: 54px; height: 54px; left: 82px; top: -20px; }
+@keyframes escloud { from { transform: translateX(-260px); } to { transform: translateX(110vw); } }
+.es-hills { position: absolute; left: 0; right: 0; top: 36%; height: 22%; background: radial-gradient(120% 100% at 20% 100%, #6fb04a 55%, #0000 56%), radial-gradient(110% 100% at 80% 100%, #5ea03e 55%, #0000 56%); }
+.es-trees { position: absolute; left: 0; right: 0; top: 24%; height: 30%; display: flex; justify-content: space-around; align-items: flex-end; }
+.es-trees i { display: block; width: 90px; height: 150px; background: radial-gradient(circle at 50% 35%, #2f8a3a 0 46%, #0000 47%), linear-gradient(#0000 60%, #6b4a2b 60% 100%) center/22px 100% no-repeat; filter: drop-shadow(0 4px 3px #0004); }
+.es-title { position: absolute; top: 5%; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 900; color: #fff; text-shadow: 0 3px 8px #0a3d0a, 0 0 3px #000; letter-spacing: 1px; }
+.es-title small { display: block; font-size: 14px; font-weight: 600; opacity: .95; margin-top: 4px; }
+.es-field { position: absolute; left: 0; right: 0; bottom: 0; height: 56%; }
+.es-field > * { position: absolute; }
+.es-row { left: 0; right: 0; bottom: 0; height: 100%; pointer-events: none; }
+.es-row.back { z-index: 1; } .es-row.front { z-index: 6; }
+.es-blade { position: absolute; bottom: 0; transform-origin: 50% 100%; clip-path: polygon(0 100%, 8% 58%, 26% 26%, 70% 0, 58% 34%, 100% 100%); animation: essway calc(var(--d, 2.4s) * var(--ts)) ease-in-out infinite; animation-delay: var(--dl, 0s); }
+@keyframes essway { 0%, 100% { transform: rotate(calc(var(--r, 6deg) * -1)); } 50% { transform: rotate(var(--r, 6deg)); } }
+.es-bush { left: 55%; bottom: 3%; width: 26%; height: 170px; z-index: 3; transform: translateX(-50%); pointer-events: none; }
+.es-bush .es-blade { animation-duration: calc(var(--d, 1.8s) * var(--ts)); }
+.es-bush.rustle .es-blade { animation: esrustle calc(.16s * var(--ts)) ease-in-out infinite; }
+.es-bush.rustle { animation: esbush calc(.16s * var(--ts)) linear infinite; }
+@keyframes esrustle { 0%, 100% { transform: rotate(-16deg) translateX(-3px); } 50% { transform: rotate(16deg) translateX(3px); } }
+@keyframes esbush { 0%, 100% { margin-left: -4px; } 50% { margin-left: 4px; } }
+.es-bush .bb { position: absolute; inset: 0; z-index: 2; } .es-bush .bf { position: absolute; inset: 0; z-index: 5; }
+.es-unit { left: -20%; bottom: 7%; width: 170px; height: 170px; image-rendering: pixelated; z-index: 4; filter: drop-shadow(0 8px 4px #0006); transform-origin: 50% 100%; }
+.es-unit.walk { animation: eswalk calc(1.5s * var(--ts)) ease-out forwards, esbob calc(.32s * var(--ts)) ease-in-out infinite; }
+.es-unit.stand { left: 30%; animation: esbreath calc(1.2s * var(--ts)) ease-in-out infinite; }
+.es-unit.peek { left: 33%; animation: espeek calc(.5s * var(--ts)) ease-in-out infinite; }
+@keyframes eswalk { from { left: -20%; } to { left: 30%; } }
+@keyframes esbob { 50% { margin-bottom: 14px; } }
+@keyframes esbreath { 50% { transform: scale(1.03, .97); } }
+@keyframes espeek { 50% { transform: translateX(6px) rotate(3deg); } }
+.es-pop { left: 55%; bottom: 8%; width: 0; height: 0; z-index: 4; }
+.es-pop .it { position: absolute; left: 0; bottom: 0; transform: translate(-50%, 40px) scale(.2); opacity: 0; display: flex; flex-direction: column; align-items: center; }
+.es-pop .it.go { animation: espop calc(1.15s * var(--ts)) cubic-bezier(.2, .9, .3, 1) forwards; }
+@keyframes espop { 0% { transform: translate(-50%, 40px) scale(.2) rotate(-20deg); opacity: 0; } 25% { opacity: 1; } 55% { transform: translate(-50%, -220px) scale(1.15) rotate(8deg); opacity: 1; } 75% { transform: translate(-50%, -180px) scale(.96) rotate(-4deg); } 100% { transform: translate(-50%, -200px) scale(1) rotate(0); opacity: 1; } }
+.es-pop .it img.pk { width: 190px; height: 190px; filter: drop-shadow(0 0 16px #fff) drop-shadow(0 8px 8px #0007); }
+.es-pop .it .orb { width: 128px; height: 128px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 66px; background: radial-gradient(circle at 35% 30%, #fff, var(--c, #fde047) 60%); box-shadow: 0 0 30px var(--c, #fde047), 0 0 70px var(--c, #fde047), inset 0 -8px 14px #0004; border: 4px solid #fff; }
+.es-pop .it .orb.mv { border-radius: 16px; transform: rotate(-6deg); width: 112px; height: 150px; font-size: 56px; flex-direction: column; font-weight: 900; }
+.es-pop .it .orb.mv small { font-size: 14px; font-weight: 800; color: #1f2937; margin-top: 4px; }
+.es-pop .it .cap { margin-top: 8px; padding: 4px 16px; border-radius: 20px; background: #0d1222e6; border: 2px solid var(--c, #fde047); color: #fff; font-size: 17px; font-weight: 800; white-space: nowrap; }
+.es-leaf { position: absolute; font-size: 22px; z-index: 7; pointer-events: none; opacity: 0; }
+.es-fall { position: absolute; top: -30px; font-size: 18px; opacity: .85; animation: esfall linear infinite; z-index: 2; }
+@keyframes esfall { to { transform: translate(60px, 110vh) rotate(360deg); } }
+.es-rays { position: absolute; left: 55%; bottom: 8%; width: 360px; height: 360px; margin-left: -180px; z-index: 2; opacity: 0; background: repeating-conic-gradient(from 0deg, #fff8 0 8deg, #0000 8deg 22deg); border-radius: 50%; -webkit-mask: radial-gradient(circle, #000 20%, #0000 70%); mask: radial-gradient(circle, #000 20%, #0000 70%); }
+.es-rays.on { animation: esrays calc(1.6s * var(--ts)) ease-out forwards; }
+@keyframes esrays { 0% { opacity: 0; transform: scale(.3) rotate(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(1.4) rotate(50deg); } }
+
+/* ---- 애니메이션풍 풀숲 개선 ---- */
+.es-blade.f { clip-path: polygon(100% 100%, 92% 58%, 74% 26%, 30% 0, 42% 34%, 0 100%); }
+.es-cloud { width: 210px; height: 56px; opacity: .95; filter: blur(1.5px); box-shadow: 0 12px 0 -4px #dff1fb inset; }
+.es-cloud::before { width: 90px; height: 90px; left: 30px; top: -44px; } .es-cloud::after { width: 70px; height: 70px; left: 112px; top: -30px; }
+.es-mtn { position: absolute; left: 0; width: 100%; top: 26%; height: 26%; opacity: .9; }
+.es-forest { position: absolute; left: 0; right: 0; top: 41%; height: 12%; background: radial-gradient(circle at 12px 100%, #3f8f4a 0 14px, #0000 15px) 0 0/24px 20px repeat-x, radial-gradient(circle at 26px 100%, #2f7a3e 0 18px, #0000 19px) 0 0/44px 30px repeat-x, linear-gradient(#0000 40%, #2c7a3c 41%); filter: blur(.4px); }
+.es-hills { top: 44%; height: 14%; background: radial-gradient(120% 100% at 18% 100%, #86c85a 55%, #0000 56%), radial-gradient(110% 100% at 82% 100%, #74bb4c 55%, #0000 56%); }
+.es-hills.h2 { top: 48%; height: 12%; background: radial-gradient(130% 100% at 60% 100%, #5fae3e 55%, #0000 56%), radial-gradient(90% 100% at 8% 100%, #6bb745 55%, #0000 56%); }
+.es-trees { display: none; }
+.es-field { height: 54%; }
+.es-clump { position: absolute; bottom: 0; width: 64px; height: 0; transform-origin: 50% 100%; animation: essway calc(var(--d, 2.6s) * var(--ts)) ease-in-out infinite; animation-delay: var(--dl, 0s); text-decoration: none; }
+.es-clump b { position: absolute; left: 50%; bottom: 0; width: 22px; margin-left: -11px; transform-origin: 50% 100%; clip-path: polygon(0 100%, 10% 56%, 30% 24%, 74% 0, 60% 34%, 100% 100%); box-shadow: inset -3px 0 0 #fff2; }
+.es-row.far { z-index: 0; bottom: 34%; height: 66%; filter: saturate(.85) brightness(1.05); }
+.es-row.far .es-clump { transform: scale(.7); }
+.es-row.back { bottom: 8%; height: 92%; } .es-row.front { bottom: -3%; }
+.es-row.front .es-clump { width: 80px; } .es-row.f2 { z-index: 7; }
+.es-flower { position: absolute; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 2px #fff6, 0 1px 3px #0005; }
+.es-mote { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(#fffbd0, #fff6a066 60%, #0000 70%); animation: esmote linear infinite; z-index: 8; pointer-events: none; }
+@keyframes esmote { 0% { transform: translate(0, 0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(40px, -160px); opacity: 0; } }
+.es-vig { position: absolute; inset: 0; z-index: 9; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, #0000 55%, #0a2a0a66 100%); }
+.es-alert { left: 38%; bottom: 190px; width: 44px; height: 44px; border-radius: 50%; background: #ef4444; color: #fff; font-size: 30px; font-weight: 900; line-height: 44px; text-align: center; border: 3px solid #fff; box-shadow: 0 4px 10px #0006; z-index: 8; opacity: 0; transform: scale(.2); pointer-events: none; }
+.es-alert.on { animation: esalert calc(1s * var(--ts)) ease-out forwards; }
+@keyframes esalert { 0% { opacity: 0; transform: translateY(14px) scale(.2); } 20% { opacity: 1; transform: translateY(-6px) scale(1.25); } 40% { transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px) scale(1); } }
+.es-pop .it.note.go { animation: esnote calc(.6s * var(--ts)) ease-out forwards; }
+@keyframes esnote { from { opacity: 0; transform: translate(-50%, -120px) scale(.8); } to { opacity: 1; transform: translate(-50%, -190px) scale(1); } }
+.es-row.mid { z-index: 0; bottom: 20%; height: 80%; } .es-row.far { bottom: 40%; }
+.es-field { height: 60%; }

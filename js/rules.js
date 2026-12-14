@@ -1,0 +1,432 @@
+// 헥사 좌표 / 지형 / 범위 / 전투 계산 규칙 (UI 없음)
+const DATA = window.GAMEDATA;
+const MOVES = DATA.moves;
+const DEX = {};
+DATA.pokemon.forEach(p => (DEX[p.id] = p));
+
+const CFG = {
+  MAX_H: 2,          // 최대 높이
+  MOVE_POINTS: 5,    // 턴당 기본 이동력 (+ 스피드 등급)
+  LEVEL: 50,
+  BASE_ACC: 75,      // 기준 명중률(%)
+  DMG_SCALE: 0.6,   // 피해 = 위력 × 0.6 × 자속(1.5) × 상성 (밸런스 조정용). HP가 2배이므로 아이템·고정피해도 2배
+  FIXED_MULT: 2,    // 고정 피해 기술(지구던지기, 용의분노 등) 배율
+  ITEM_RANGE: 1,     // 아이템 사용 가능 거리 (자신 포함)
+};
+
+// ---------- 헥사 유틸 (pointy-top, axial) ----------
+const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const SQ3 = Math.sqrt(3);
+const key = (q, r) => q + ',' + r;
+const hexDist = (a, b) => {
+  const dq = a.q - b.q, dr = a.r - b.r;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+};
+const pxv = (q, r) => [SQ3 * (q + r / 2), 1.5 * r];
+const dirAngle = d => { const [x, y] = pxv(DIRS[d][0], DIRS[d][1]); return Math.atan2(y, x); };
+const angDiff = (a, b) => { let d = Math.abs(a - b) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+// 유저 -> 타일 방향 중 가장 가까운 방향 index
+function dirToward(user, t) {
+  const [x, y] = pxv(t.q - user.q, t.r - user.r);
+  if (!x && !y) return null;
+  const a = Math.atan2(y, x);
+  let best = 0, bd = 9;
+  for (let d = 0; d < 6; d++) { const df = angDiff(a, dirAngle(d)); if (df < bd) { bd = df; best = d; } }
+  return best;
+}
+
+// ---------- 타입 ----------
+const TYPE_KO = { normal: '노말', fire: '불꽃', water: '물', electric: '전기', grass: '풀', ice: '얼음', fighting: '격투', poison: '독', ground: '땅', flying: '비행', psychic: '에스퍼', bug: '벌레', rock: '바위', ghost: '고스트', dragon: '드래곤', dark: '악', steel: '강철', fairy: '페어리' };
+const TYPE_COLOR = { normal: '#a8a77a', fire: '#ee8130', water: '#6390f0', electric: '#f7d02c', grass: '#7ac74c', ice: '#96d9d6', fighting: '#c22e28', poison: '#a33ea1', ground: '#e2bf65', flying: '#a98ff3', psychic: '#f95587', bug: '#a6b91a', rock: '#b6a136', ghost: '#735797', dragon: '#6f35fc', dark: '#705746', steel: '#b7b7ce', fairy: '#d685ad' };
+const CHART = {
+  normal: { rock: .5, steel: .5, ghost: 0 },
+  fire: { fire: .5, water: .5, grass: 2, ice: 2, bug: 2, rock: .5, dragon: .5, steel: 2 },
+  water: { fire: 2, water: .5, grass: .5, ground: 2, rock: 2, dragon: .5 },
+  electric: { water: 2, electric: .5, grass: .5, ground: 0, flying: 2, dragon: .5 },
+  grass: { fire: .5, water: 2, grass: .5, poison: .5, ground: 2, flying: .5, bug: .5, rock: 2, dragon: .5, steel: .5 },
+  ice: { fire: .5, water: .5, grass: 2, ice: .5, ground: 2, flying: 2, dragon: 2, steel: .5 },
+  fighting: { normal: 2, ice: 2, poison: .5, flying: .5, psychic: .5, bug: .5, rock: 2, ghost: 0, dark: 2, steel: 2, fairy: .5 },
+  poison: { grass: 2, poison: .5, ground: .5, rock: .5, ghost: .5, steel: 0, fairy: 2 },
+  ground: { fire: 2, electric: 2, grass: .5, poison: 2, flying: 0, bug: .5, rock: 2, steel: 2 },
+  flying: { electric: .5, grass: 2, fighting: 2, bug: 2, rock: .5, steel: .5 },
+  psychic: { fighting: 2, poison: 2, psychic: .5, dark: 0, steel: .5 },
+  bug: { fire: .5, grass: 2, fighting: .5, poison: .5, flying: .5, psychic: 2, ghost: .5, dark: 2, steel: .5, fairy: .5 },
+  rock: { fire: 2, ice: 2, fighting: .5, ground: .5, flying: 2, bug: 2, steel: .5 },
+  ghost: { normal: 0, psychic: 2, ghost: 2, dark: .5 },
+  dragon: { dragon: 2, steel: .5, fairy: 0 },
+  dark: { fighting: .5, psychic: 2, ghost: 2, dark: .5, fairy: .5 },
+  steel: { fire: .5, water: .5, electric: .5, ice: 2, rock: 2, steel: .5, fairy: 2 },
+  fairy: { fire: .5, fighting: 2, poison: .5, dragon: 2, dark: 2, steel: .5 },
+};
+const typeMult = (atkType, defTypes) => defTypes.reduce((m, t) => m * ((CHART[atkType] || {})[t] ?? 1), 1);
+
+// ---------- 기술 정보 ----------
+const SHAPE_KO = { line: '직선', cone: '부채꼴', circle: '원형', self: '자신' };
+// 접촉기: 원래 사거리 1 직선 공격 기술. 이 게임에서는 '돌진' — 직선 3칸 안의 첫 상대 앞까지 대시한 뒤 공격한다.
+const CONTACT_RANGE = 3;
+for (const m of Object.values(MOVES)) {
+  if (m.shape === 'line' && m.range === 1 && m.cls !== 'status') { m.contact = true; m.range = CONTACT_RANGE; }
+}
+const CLS_KO = { physical: '물리', special: '특수', status: '변화' };
+const STAT_KO = { atk: '공격', def: '방어', spa: '특공', spd: '특방', spe: '스피드', acc: '명중', eva: '회피' };
+const ST_KO = { brn: '화상', par: '마비', psn: '독', slp: '잠듦', frz: '얼음', cnf: '혼란' };
+const IMMUNE = { brn: 'fire', par: 'electric', psn: ['poison', 'steel'], frz: 'ice' };
+
+function moveRangeText(m) {
+  if (m.shape === 'self') return '자신';
+  return `${m.contact ? '돌진(대시 공격)' : SHAPE_KO[m.shape]}${m.selfCenter ? '(자기 중심)' : ''} 사거리 ${m.range}`;
+}
+function moveSummary(m) {
+  const p = m.power ? `위력 ${m.power}` : (m.fx && (m.fx.fixed || m.fx.ohko) ? '고정' : '변화');
+  return `${m.ko} [${TYPE_KO[m.type]}/${CLS_KO[m.cls]}] ${p} · ${moveRangeText(m)}`;
+}
+function fxText(m) {
+  const f = m.fx || {}, t = [];
+  if (f.fixed) t.push(f.fixed === 'level' ? '레벨 고정 피해' : f.fixed === 'half' ? '현재 HP 절반 피해' : `${f.fixed} 고정 피해`);
+  if (f.ohko) t.push('일격필살');
+  if (f.hits) t.push(`${f.hits[0]}~${f.hits[1]}회 연속`);
+  if (f.drain) t.push(`피해의 ${f.drain}% 회복`);
+  if (f.recoil) t.push(`반동 ${f.recoil}%`);
+  if (f.selfDestruct) t.push('사용 후 쓰러짐');
+  if (f.heal) t.push(`HP ${f.heal}% 회복`);
+  if (f.ailment) t.push(`${ST_KO[f.ailment]} ${f.ailChance < 100 ? f.ailChance + '%' : ''}`.trim());
+  if (f.stats) t.push((f.statTarget === 'self' ? '자신 ' : '대상 ') + f.stats.map(([s, c]) => `${STAT_KO[s]}${c > 0 ? '+' : ''}${c}`).join(' '));
+  return t.join(' · ');
+}
+
+// ---------- 스탯 ----------
+function makeStats(dex) {
+  const b = window.BG[dex];
+  return { hp: b.hp, atk: b.attack, def: b.defense, spe: b.speed };
+}
+const stageMult = s => (s >= 0 ? (2 + s) / 2 : 2 / (2 - s));
+const accMult = s => (s >= 0 ? (3 + s) / 3 : 3 / (3 - s));
+// 보드게임용 단순 스탯(data/bg_pokemon.js): hp(레벨50 기준, 10단위), attack/defense/speed(-3~+3)
+// 랭크 변화(공격/특공, 방어/특방, 스피드)는 등급에 그대로 +/- 로 더해진다.
+const clampG = v => Math.max(-6, Math.min(6, v));
+const _abS = (u, s) => (typeof abStat === 'function' ? abStat(u, s) : 0);
+const effAttack = u => clampG(u.stats.atk + Math.max(u.stages.atk || 0, u.stages.spa || 0) - (u.status === 'brn' ? 1 : 0) + _abS(u, 'atk'));
+const effDefense = u => clampG(u.stats.def + Math.max(u.stages.def || 0, u.stages.spd || 0) + _abS(u, 'def'));
+const effSpeed = u => clampG(u.stats.spe + (u.stages.spe || 0) - (u.status === 'par' ? 2 : 0) + _abS(u, 'spe'));
+const movePoints = u => Math.max(1, CFG.MOVE_POINTS + effSpeed(u) + (typeof abMove === 'function' ? abMove(u) : 0));  // 기본 5 + 스피드 등급
+const GRADE_PCT = 5;  // 등급 1당 명중률 5%p
+
+// ---------- 기본 기술 구성 ----------
+function attackScore(dexId, mv) {
+  const d = DEX[dexId], st = d.stats;
+  const stab = d.types.includes(mv.type) ? 1.5 : 1;
+  const useAtk = st.atk >= st.spa;
+  const fit = mv.cls === 'physical' ? (useAtk ? 1.2 : 0.7) : (useAtk ? 0.7 : 1.2);
+  let p = mv.power || 40;
+  if (mv.fx && mv.fx.hits) p *= (mv.fx.hits[0] + mv.fx.hits[1]) / 2;
+  if (mv.fx && mv.fx.selfDestruct) p *= 0.3;
+  if (mv.fx && mv.fx.fixed) p = 50;
+  if (mv.fx && mv.fx.ohko) p = 40;
+  return p * (mv.acc || 100) / 100 * stab * fit;
+}
+function statusScore(mv) {
+  const f = mv.fx || {};
+  if (f.heal) return mv.id === 'rest' ? 3 : 5;
+  if (f.ailment === 'slp') return 6;
+  if (f.ailment === 'par') return 5;
+  if (f.ailment) return 4;
+  if (f.stats && f.statTarget === 'self') return 2 + f.stats.reduce((a, [, c]) => a + Math.max(0, c), 0);
+  if (f.stats) return 2;
+  return 1;
+}
+// 반환: [공격, 공격, 변화, 변화, 자유, 자유] (없으면 null)
+function defaultMoves(dexId) {
+  const learn = DEX[dexId].learn.map(n => MOVES[n]);
+  const atk = learn.filter(m => m.cls !== 'status').sort((a, b) => attackScore(dexId, b) - attackScore(dexId, a));
+  const sts = learn.filter(m => m.cls === 'status').sort((a, b) => statusScore(b) - statusScore(a));
+  const picked = [];
+  const pickAtk = (n) => {
+    for (let i = 0; i < n; i++) {
+      const usedTypes = picked.map(m => m.type);
+      const c = atk.find(m => !picked.includes(m) && !usedTypes.includes(m.type) && attackScore(dexId, m) > 0)
+        || atk.find(m => !picked.includes(m));
+      if (c) picked.push(c);
+    }
+  };
+  pickAtk(2);
+  const a2 = picked.slice(0, 2);
+  const s2 = [];
+  for (const m of sts) {
+    if (s2.length >= 2) break;
+    const sig = JSON.stringify([m.fx.heal ? 'h' : m.fx.ailment || '', m.fx.stats ? m.fx.stats[0][0] : '']);
+    if (!s2.some(x => x.sig === sig)) s2.push({ m, sig });
+  }
+  pickAtk(2);
+  const free = picked.slice(2, 4);
+  const res = [a2[0], a2[1], s2[0]?.m, s2[1]?.m, free[0], free[1]];
+  return res.map(m => (m ? m.id : null));
+}
+// 탐험 규칙의 초기 기술: 공격 2 + 변화 2 만 가지고 시작하고, 자유 슬롯 2칸은 비어 있다 (탐험으로 얻은 기술 카드를 장착)
+// 속성별 대표 기본 공격기 (위력 50 이하의 약한 기술)
+const BASIC_ATTACK = {
+  normal: 'tackle', fire: 'ember', water: 'water-gun', electric: 'thunder-shock', grass: 'vine-whip', ice: 'powder-snow',
+  fighting: 'mach-punch', poison: 'acid', ground: 'mud-slap', flying: 'peck', psychic: 'confusion', bug: 'fury-cutter',
+  rock: 'rock-throw', ghost: 'lick', dragon: 'twister', dark: 'pursuit', steel: 'bullet-punch', fairy: 'fairy-wind',
+};
+// 시작 기술: 공격 2(자기 속성 대표기 / 단일 속성이면 노말 기술 하나 추가) + 변화 2, 자유 슬롯 2칸은 비어 있음
+function startMoves(dexId) {
+  const types = DEX[dexId].types;
+  let atk;
+  if (types.length >= 2) atk = types.slice(0, 2).map(t => BASIC_ATTACK[t]);
+  else if (types[0] === 'normal') atk = ['tackle', 'scratch'];
+  else atk = [BASIC_ATTACK[types[0]], BASIC_ATTACK.normal];
+  const d = defaultMoves(dexId);
+  return [atk[0], atk[1], d[2], d[3], null, null];
+}
+// ---------- 기술 카드 덱 (인쇄·게임 공통) ----------
+// 기준: (1) 포켓몬 카드에 인쇄된 시작 기술(공격2+변화2)은 모두 포함
+//       (2) 속성별 최소 MOVE_MIN장이 되도록, 더 많은 포켓몬이 배우는 기술 순으로 보충
+//       (3) 노말은 인쇄된 기술 외에 보충하지 않는다(쏠림 방지)
+const MOVE_MIN = 12;
+const MOVE_DECK = (() => {
+  const core = new Set(), learnCnt = {};
+  Object.keys(DEX).forEach(id => {
+    startMoves(+id).forEach(m => m && core.add(m));
+    DEX[id].learn.forEach(n => { learnCnt[n] = (learnCnt[n] || 0) + 1; });
+  });
+  const deck = new Set(core);
+  for (const t of Object.keys(TYPE_KO)) {
+    if (t === 'normal') continue;
+    const have = [...deck].filter(m => MOVES[m].type === t).length;
+    const rest = Object.values(MOVES).filter(m => m.type === t && m.id !== 'struggle' && !deck.has(m.id))
+      .sort((a, b) => (learnCnt[b.id] || 0) - (learnCnt[a.id] || 0) || (b.power || 0) - (a.power || 0));
+    rest.slice(0, Math.max(0, MOVE_MIN - have)).forEach(m => deck.add(m.id));
+  }
+  return deck;
+})();// 자유 편성 모드: 시작 기술 4개 + 자유 슬롯 2칸은 위력 60 이하의 기술 중 점수가 높은 것으로 채운다(탐험으로 기술을 얻을 수 없으므로)
+function freeMoves(dexId) {
+  const m = startMoves(dexId), used = new Set(m.filter(Boolean));
+  const cand = DEX[dexId].learn.map(n => MOVES[n]).filter(x => x && !used.has(x.id) && x.cls !== 'status' && x.power && x.power <= 60 && !(x.fx && (x.fx.selfDestruct || x.fx.ohko)))
+    .sort((a, b) => attackScore(dexId, b) - attackScore(dexId, a));
+  m[4] = cand[0] ? cand[0].id : null; m[5] = cand[1] ? cand[1].id : null;
+  return m;
+}// 슬롯 규칙: 0,1 공격 / 2,3 변화 / 4,5 자유
+const SLOT_KIND = ['attack', 'attack', 'status', 'status', 'free', 'free'];
+const SLOT_LABEL = { attack: '공격', status: '변화', free: '자유' };
+function slotAllows(slot, mv) {
+  const k = SLOT_KIND[slot];
+  return k === 'free' || (k === 'attack' ? mv.cls !== 'status' : mv.cls === 'status');
+}
+
+// ---------- 아이템 ----------
+const ITEMS = {
+  'potion': { ko: '상처약', desc: 'HP 60 회복', heal: 60 },
+  'evolution-stone': { ko: '진화의 돌', desc: '진화할 수 있는 포켓몬을 진화시킴', evolve: true },
+  'full-heal': { ko: '만병통치제', desc: '상태이상 회복', cure: true },
+  'speed-up': { ko: '스피드업', desc: '스피드 등급 +1 (1회용)', buff: ['spe', 1] },
+  'attack-up': { ko: '공격업', desc: '공격 등급 +1 (1회용)', buff: ['atk', 1] },
+  'defense-up': { ko: '방어업', desc: '방어 등급 +1 (1회용)', buff: ['def', 1] },
+};
+const newBag = (n = 0) => Object.fromEntries(Object.keys(ITEMS).map(k => [k, n]));
+
+// ---------- 탐험 ----------
+const EXP = window.EXPLORE;  // data/explore.js: 시작 포켓몬, 기본 단계 포켓몬, 진화 표
+// 탐험 결과 d6 (면: + + − − 0 0) -> 결과
+const EXPLORE_MAP = { '+': 'move', '-': 'tool', '0': 'pokemon' };
+const EXPLORE_KO = { move: '기술 얻기', tool: '도구 얻기', pokemon: '포켓몬 얻기' };
+// 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
+const TOOL_D6 = ['potion', 'evolution-stone', 'full-heal', 'speed-up', 'attack-up', 'defense-up'];
+const rollD6Face = () => ['+', '+', '-', '-', '0', '0'][Math.floor(Math.random() * 6)];
+const evolutionsOf = dex => EXP.evoTo[dex] || [];
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+// ---------- 지형 ----------
+const tileCount = radius => 3 * radius * (radius + 1) + 1;
+function makeBoard(radius, blocks) {
+  const tiles = new Map();
+  for (let q = -radius; q <= radius; q++)
+    for (let r = Math.max(-radius, -q - radius); r <= Math.min(radius, -q + radius); r++)
+      tiles.set(key(q, r), { q, r, h: 0 });
+  const list = [...tiles.values()];
+  const u = t => t.q + t.r / 2;
+  const sorted = list.slice().sort((a, b) => u(a) - u(b) || a.r - b.r);
+  const zoneL = sorted.slice(0, 12), zoneR = sorted.slice(-12);
+  const fixed = new Set([...zoneL, ...zoneR].map(t => key(t.q, t.r)));
+  const cands = list.filter(t => !fixed.has(key(t.q, t.r)));
+  let n = Math.min(blocks, cands.length * CFG.MAX_H);
+  while (n > 0) { const t = cands[Math.floor(Math.random() * cands.length)]; if (t.h < CFG.MAX_H) { t.h++; n--; } }
+  const board = { radius, tiles, zoneL, zoneR };
+  // 어느 쪽 진영에서든 올라갈 수 없는 고립 지형이 생기면, 그 타일을 한 칸씩 낮춰서 모든 칸에 도달 가능하게 만든다.
+  for (let it = 0; it < 50; it++) {
+    const bad = new Set();
+    for (const s of [zoneL[0], zoneR[0]]) {
+      const seen = reachSet(board, s);
+      for (const t of tiles.values()) if (!seen.has(key(t.q, t.r)) && t.h > 0) bad.add(t);
+    }
+    if (!bad.size) break;
+    bad.forEach(t => t.h--);
+  }
+  return board;
+}
+function neighbors(board, t) {
+  const out = [];
+  for (const [dq, dr] of DIRS) { const n = board.tiles.get(key(t.q + dq, t.r + dr)); if (n) out.push(n); }
+  return out;
+}
+function reachSet(board, start) {
+  const seen = new Set([key(start.q, start.r)]), st = [start];
+  while (st.length) {
+    const c = st.pop();
+    for (const n of neighbors(board, c)) {
+      if (n.h - c.h > 1 || seen.has(key(n.q, n.r))) continue;
+      seen.add(key(n.q, n.r)); st.push(n);
+    }
+  }
+  return seen;
+}
+const stepCost = (from, to) => 1 + Math.max(0, to.h - from.h);
+
+// 이동 가능 범위 (Dijkstra). 적은 통과 불가, 아군은 통과만 가능.
+function reachable(board, units, unit, budget) {
+  const occ = new Map();
+  units.forEach(u => u.alive && u !== unit && occ.set(key(u.q, u.r), u));
+  const start = board.tiles.get(key(unit.q, unit.r));
+  const best = new Map([[key(start.q, start.r), { cost: 0, prev: null }]]);
+  const open = [[0, start]];
+  while (open.length) {
+    open.sort((a, b) => a[0] - b[0]);
+    const [c, t] = open.shift();
+    if (c > best.get(key(t.q, t.r)).cost) continue;
+    for (const n of neighbors(board, t)) {
+      if (n.h - t.h > (unit.ab === '틈새포착' ? 2 : 1)) continue;
+      const o = occ.get(key(n.q, n.r));
+      if (o && o.team !== unit.team) continue;
+      const nc = c + stepCost(t, n);
+      if (nc > budget) continue;
+      const k = key(n.q, n.r);
+      if (!best.has(k) || best.get(k).cost > nc) { best.set(k, { cost: nc, prev: key(t.q, t.r) }); open.push([nc, n]); }
+    }
+  }
+  // 아군이 서 있는 칸은 목적지가 될 수 없음
+  for (const k of occ.keys()) best.delete(k);
+  return best;
+}
+
+// ---------- 기술 범위 ----------
+// 높이 보정: 낮은 곳의 대상은 사거리 +1, 높은 곳의 대상은 -1
+const heightMod = (fromH, toH) => (toH < fromH ? 1 : toH > fromH ? -1 : 0);
+const effRange = (mv, fromH, toH) => Math.max(1, mv.range + heightMod(fromH, toH));
+
+// aim: 직선/부채꼴 = 방향 index, 원형 = {q,r}
+function areaTiles(board, pos, mv, aim) {
+  const me = board.tiles.get(key(pos.q, pos.r));
+  const out = [];
+  if (mv.shape === 'self') return [me];
+  if (mv.shape === 'line') {
+    if (aim == null) return out;
+    const [dq, dr] = DIRS[aim];
+    for (let k = 1; k <= mv.range + 1; k++) {
+      const t = board.tiles.get(key(me.q + dq * k, me.r + dr * k));
+      if (!t) break;
+      if (k <= effRange(mv, me.h, t.h)) out.push(t);
+      // 접촉기(돌진): 경로의 첫 번째 유닛에서 멈춘다 (대시는 그 앞까지)
+      if (mv.contact && typeof G !== 'undefined' && G && G.units && G.units.some(x => x.alive && x.q === t.q && x.r === t.r && !(x.q === me.q && x.r === me.r))) break;
+    }
+  } else if (mv.shape === 'cone') {
+    if (aim == null) return out;
+    const a0 = dirAngle(aim);
+    for (const t of board.tiles.values()) {
+      const d = hexDist(me, t);
+      if (d < 1 || d > mv.range + 1 || d > effRange(mv, me.h, t.h)) continue;
+      const [x, y] = pxv(t.q - me.q, t.r - me.r);
+      if (angDiff(Math.atan2(y, x), a0) <= Math.PI / 6 + 0.02) out.push(t);
+    }
+  } else if (mv.shape === 'circle') {
+    if (mv.selfCenter) {
+      for (const t of board.tiles.values()) {
+        const d = hexDist(me, t);
+        if (d >= 1 && d <= effRange(mv, me.h, t.h)) out.push(t);
+      }
+    } else {
+      if (!aim) return out;
+      const c = board.tiles.get(key(aim.q, aim.r));
+      if (!c) return out;
+      const d = hexDist(me, c);
+      if (d < 1 || d > effRange(mv, me.h, c.h)) return out;
+      for (const t of board.tiles.values()) if (hexDist(c, t) <= (mv.aoe || 1) && t !== me) out.push(t);
+    }
+  }
+  return out;
+}
+// 조준 가능한 원형 중심 후보
+function circleCenters(board, pos, mv) {
+  const me = board.tiles.get(key(pos.q, pos.r));
+  return [...board.tiles.values()].filter(t => { const d = hexDist(me, t); return d >= 1 && d <= effRange(mv, me.h, t.h); });
+}
+// 이 기술을 조준할 때 입력이 필요한가 (self / 자기중심 원형은 불필요)
+const needsAim = mv => !(mv.shape === 'self' || (mv.shape === 'circle' && mv.selfCenter));
+
+// ---------- 피해 계산 ----------
+function calcDamage(att, def, mv, opts = {}) {
+  const f = mv.fx || {};
+  const mt = typeof abMoveType === 'function' ? abMoveType(att, mv) : mv.type;   // 특성으로 바뀐 기술 속성
+  const eff = typeMult(mt, def.types);
+  if (eff === 0) return { dmg: 0, eff, crit: false };
+  if (f.fixed) {
+    const v = f.fixed === 'level' ? CFG.LEVEL * CFG.FIXED_MULT : f.fixed === 'half' ? Math.max(1, Math.floor(def.hp / 2)) : f.fixed * CFG.FIXED_MULT;
+    return { dmg: v, eff, crit: false };
+  }
+  // 공격/방어 등급은 명중률(hitChance)에만 영향. 피해량은 위력·자속·상성·특성으로 결정(100%).
+  // opts.roll === true 일 때만 보너스 주사위(d6 + d20)를 실제로 굴려 가감한다. (미리보기/AI는 굴리지 않음)
+  const base = mv.power * CFG.DMG_SCALE;
+  const ABX = typeof abDamage === 'function' ? abDamage(att, def, mv, mt, eff) : { mul: 1, stab: 1, crit: 1.5 };
+  const stab = att.types.includes(mt) || ABX.alwaysStab ? (ABX.stab || 1.5) : 1;
+  const crit = opts.crit ?? false;
+  let dmg = Math.floor(base * stab * eff * (crit ? ABX.crit : 1) * ABX.mul);
+  let bonus = null;
+  if (opts.roll) { bonus = rollBonus(); dmg += bonus.delta; }
+  return { dmg: Math.max(1, dmg), eff, crit, bonus, mt };
+}// 보너스 주사위: 6면체 [+ + - - 0 0]. 0이면 변화 없음, +/-면 d20을 굴려 절반(소수점 버림)을 더하거나 뺀다.
+function rollBonus() {
+  const face = ['+', '+', '-', '-', '0', '0'][Math.floor(Math.random() * 6)];
+  if (face === '0') return { face, d20: null, delta: 0 };
+  const d20 = rnd20(), half = Math.floor(d20 / 2);
+  return { face, d20, delta: face === '+' ? half : -half };
+}
+// 보너스 주사위를 굴리고 화면 연출까지 요청한다. (실제 판정에서만 사용)
+const _rollBonus = rollBonus;
+rollBonus = function () { const b = _rollBonus(); if (typeof DiceFx !== 'undefined') DiceFx.bonus(b.face, b.d20, b.delta); return b; };
+// ---- 확률은 모두 5% 단위 (오프라인 d20 주사위: 1칸 = 5%) ----
+const snap5 = p => Math.round(p / 5) * 5;
+// pct(%)의 확률로 성공. d20을 굴려 (pct/5) 이하가 나오면 성공하는 것과 같다.
+// tag를 주면 화면에 판정 주사위(d20)를 보여 준다.
+const chance = (pct, tag) => {
+  const need = snap5(pct) / 5, v = rnd20(), ok = v <= need;
+  if (tag && typeof DiceFx !== 'undefined') DiceFx.check(v, need, ok, tag);
+  return ok;
+};
+const rnd20 = () => 1 + Math.floor(Math.random() * 20);
+// ---- 속성 주사위 (d20): 1~18 = 타입 18종(TYPE_KO 순서), 19 = 다시 굴리기, 20 = 원하는 타입 선택 ----
+const TYPE_DIE = Object.keys(TYPE_KO);
+// choose: 20이 나왔을 때 타입을 고르는 함수 () => 타입 id. 반환: { type, rolls: [d20 눈...], chosen: 선택으로 정했는지 }
+function rollTypeDie(choose) {
+  const rolls = [];
+  for (let i = 0; i < 100; i++) {
+    const d = rnd20();
+    rolls.push(d);
+    if (d <= TYPE_DIE.length) return { type: TYPE_DIE[d - 1], rolls, chosen: false };
+    if (d === 20) return { type: choose ? choose() : TYPE_DIE[Math.floor(Math.random() * TYPE_DIE.length)], rolls, chosen: true };
+    // 19: 다시 굴리기
+  }
+}
+// 급소: 5% / 10% / 50% / 100%
+const critChance = (mv, user) => [0.05, 0.10, 0.5, 1][Math.min(3, ((mv.fx && mv.fx.crit) || 0) + (user && typeof ab === 'function' && ab(user) === '대운' ? 1 : 0))];
+// 명중률 = 기준 75% + 5%p × (공격자 공격등급 − 방어자 방어등급) + 5%p × (명중랭크 − 회피랭크), 5%~100%
+// 필중 기술(명중 없음)은 100%, 일격필살은 기술 고유 명중률을 5단위로 사용
+function hitChance(att, def, mv) {
+  if (mv.acc == null) return 1;
+  if (typeof abHit === 'function') { const h = abHit(att, def, mv); if (h.sure) return 1; var accD = h.acc, evaD = h.eva; } else { var accD = att.stages.acc || 0, evaD = def.stages.eva || 0; }
+  const base = mv.fx && mv.fx.ohko ? snap5(mv.acc) : CFG.BASE_ACC;
+  const p = base + GRADE_PCT * (effAttack(att) - effDefense(def)) + GRADE_PCT * (accD - evaD);
+  return Math.max(5, Math.min(100, snap5(p))) / 100;
+}
+
+
