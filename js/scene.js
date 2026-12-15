@@ -95,6 +95,7 @@ const Scene = (() => {
     const pop = part('.es-pop'); let html, color, label;
     if (spec.kind === 'pokemon') { html = `<img class="pk" src="images/artwork_m/${spec.dex}.png" alt="">`; color = TYPE_COLOR[DEX[spec.dex].types[0]]; label = `야생의 ${DEX[spec.dex].ko}이(가) 튀어나왔다!`; }
     else if (spec.kind === 'tool') { color = TOOL_COLOR[spec.item]; html = `<div class="orb" style="--c:${color}">${TOOL_EMOJI[spec.item]}</div>`; label = `${ITEMS[spec.item].ko}을(를) 발견했다!`; }
+    else if (spec.kind === 'event') { color = '#a855f7'; html = `<div class="orb mv" style="--c:${color}">🎴<small>이벤트 카드</small></div>`; label = '특수 이벤트 카드를 발견했다!'; }
     else { color = TYPE_COLOR[spec.mv.type]; html = `<div class="orb mv" style="--c:${color}">${TYPE_EMOJI[spec.mv.type]}<small>기술 카드</small></div>`; label = `기술 '${spec.mv.ko}'을(를) 발견했다!`; }
     pop.innerHTML = `<div class="it" style="--c:${color}">${html}<div class="cap">${label}</div></div>`;
     const rays = part('.es-rays'); rays.style.background = `repeating-conic-gradient(from 0deg, ${color}aa 0 8deg, #0000 8deg 22deg)`; rays.classList.remove('on'); void rays.offsetWidth; rays.classList.add('on');

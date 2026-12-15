@@ -30,9 +30,20 @@ const DiceFx = (() => {
   fx.big = async function (spec) {
     const box = $id('diceBig');
     if (!fx.enabled || !box) return;
-    box.innerHTML = `<div class="dtitle">${spec.title || ''}</div><img alt=""><div class="dres"></div>`;
-    box.classList.add('show');
+    const manual = !!fx.manual && !fx.fast; fx.manual = false;   // 사람 플레이어의 굴림: 주사위를 직접 클릭해야 굴러간다
+    box.innerHTML = `<div class="dtitle">${spec.title || ''}</div><img alt=""><div class="dres"></div>` + (manual ? '<div class="dprompt">🎲 주사위를 눌러서 굴리세요!</div>' : '');
     const img = box.querySelector('img'), res = box.querySelector('.dres');
+    if (manual) {
+      img.src = pick(spec.set); box.classList.add('manual');
+      box.classList.add('show');
+      await new Promise(done => {
+        const go = () => { document.removeEventListener('keydown', key); box.onclick = null; done(); };
+        const key = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } };
+        box.onclick = go; document.addEventListener('keydown', key);
+      });
+      box.classList.remove('manual'); const pr = box.querySelector('.dprompt'); if (pr) pr.remove();
+    }
+    box.classList.add('show');
     await tumble(img, spec.set, spec.final, fx.fast ? 250 : 750);
     res.textContent = spec.result || '';
     res.classList.add('show');

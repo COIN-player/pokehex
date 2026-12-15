@@ -5,7 +5,8 @@ const DEX = {};
 DATA.pokemon.forEach(p => (DEX[p.id] = p));
 
 const CFG = {
-  MAX_H: 2,          // 최대 높이
+  MAX_H: 4,          // 최대 높이
+  OBSTACLE_PCT: 0.09, // 나무·바위 등 지나갈 수 없는 지형지물이 놓일 확률(칸당)
   MOVE_POINTS: 5,    // 턴당 기본 이동력 (+ 스피드 등급)
   LEVEL: 50,
   BASE_ACC: 75,      // 기준 명중률(%)
@@ -229,6 +230,8 @@ const EXP = window.EXPLORE;  // data/explore.js: 시작 포켓몬, 기본 단계
 // 탐험 결과 d6 (면: + + − − 0 0) -> 결과
 const EXPLORE_MAP = { '+': 'move', '-': 'tool', '0': 'pokemon' };
 const EXPLORE_KO = { move: '기술 얻기', tool: '도구 얻기', pokemon: '포켓몬 얻기' };
+// 탐험 권한이 없는 포켓몬의 탐험: 포켓몬 얻기 대신 특수 이벤트 카드
+const EXPLORE_KO_SUB = { move: '기술 얻기', tool: '도구 얻기', pokemon: '이벤트 카드 얻기' };
 // 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
 const TOOL_D6 = ['potion', 'evolution-stone', 'full-heal', 'speed-up', 'attack-up', 'defense-up'];
 const rollD6Face = () => ['+', '+', '-', '-', '0', '0'][Math.floor(Math.random() * 6)];
@@ -251,15 +254,52 @@ function makeBoard(radius, blocks) {
   const zoneL = sorted.slice(0, 12), zoneR = sorted.slice(-12);
   const fixed = new Set([...zoneL, ...zoneR].map(t => key(t.q, t.r)));
   const cands = list.filter(t => !fixed.has(key(t.q, t.r)));
-  let n = Math.min(blocks, cands.length * CFG.MAX_H);
-  while (n > 0) { const t = cands[Math.floor(Math.random() * cands.length)]; if (t.h < CFG.MAX_H) { t.h++; n--; } }
+  // 포켓몬 게임의 필드처럼 이어지는 지형: 부드러운 노이즈로 언덕·산맥을 만들고,
+  // 높은 값부터 순서대로 높이 4~0을 배정한다 (높이 블록 수에 맞춰 비율을 정함).
+  const seed = Math.floor(Math.random() * 1e6);
+  const hh = (i, j, s) => { let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const sm = x => x * x * (3 - 2 * x);
+  const vn = (x, y, s) => { const i = Math.floor(x), j = Math.floor(y), fx = sm(x - i), fy = sm(y - j);
+    const a = hh(i, j, s), b = hh(i + 1, j, s), c = hh(i, j + 1, s), d = hh(i + 1, j + 1, s);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy; };
+  const field = t => { const [x, y] = pxv(t.q, t.r); return 0.78 * vn(x / 6, y / 6, seed) + 0.22 * vn(x / 3, y / 3, seed + 7); };
+  const N = cands.length, want = Math.max(0, Math.min(blocks, N * CFG.MAX_H));
+  const share = rt => { const w = []; let s = 0; for (let k = 0; k <= CFG.MAX_H; k++) { w.push(Math.pow(rt, k)); s += w[k]; } return w.map(x => x / s); };
+  const avg = rt => share(rt).reduce((a, p, k) => a + p * k, 0);
+  let lo = 0.01, hi = 4;
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (avg(mid) < want / N) lo = mid; else hi = mid; }
+  const pr = share((lo + hi) / 2);
+  const ranked = cands.map(t => [field(t), t]).sort((a, b) => b[0] - a[0]);
+  let idx = 0;
+  for (let k = CFG.MAX_H; k >= 0; k--) { const cnt = k === 0 ? N - idx : Math.round(pr[k] * N); for (let i = 0; i < cnt && idx < N; i++) ranked[idx++][1].h = k; }
+  // 경사: 이웃 칸과의 높이 차를 1 이하로 정리해 계단식 언덕으로 만든다 (모든 칸에 걸어서 올라갈 수 있다)
+  for (let it = 0; it < 30; it++) {
+    let ch = false;
+    for (const tl of list) for (const n of neighbors({ tiles }, tl)) if (tl.h > n.h + 1) {
+      if (fixed.has(key(n.q, n.r)) || Math.random() < 0.25) tl.h = n.h + 1; else n.h = tl.h - 1;   // 대부분 낮은 쪽을 올려 산자락을 만든다
+      ch = true;
+    }
+    if (!ch) break;
+  }  // 지형지물(나무·바위): 무작위 칸에 놓이고 지나갈 수 없다. 시작 지역은 비워 두고, 막힌 칸이 길을 끊으면 그 지형지물을 치운다.
+  for (const tl of cands) {
+    if (Math.random() >= CFG.OBSTACLE_PCT) continue;
+    const rockP = tl.h >= 3 ? 0.9 : tl.h === 2 ? 0.55 : 0.2;
+    tl.obs = Math.random() < rockP ? 'rock' : 'tree';
+  }
   const board = { radius, tiles, zoneL, zoneR };
+  for (let it = 0; it < 60; it++) {
+    const seen = reachSet(board, zoneL[0]);
+    const lost = list.filter(tl => !tl.obs && !seen.has(key(tl.q, tl.r)));
+    if (!lost.length) break;
+    // 도달할 수 없는 칸 근처의 지형지물을 모두 치운다
+    for (const tl of lost) for (const nb of neighbors(board, tl)) nb.obs = null;
+  }
   // 어느 쪽 진영에서든 올라갈 수 없는 고립 지형이 생기면, 그 타일을 한 칸씩 낮춰서 모든 칸에 도달 가능하게 만든다.
   for (let it = 0; it < 50; it++) {
     const bad = new Set();
     for (const s of [zoneL[0], zoneR[0]]) {
       const seen = reachSet(board, s);
-      for (const t of tiles.values()) if (!seen.has(key(t.q, t.r)) && t.h > 0) bad.add(t);
+      for (const t of tiles.values()) if (!t.obs && !seen.has(key(t.q, t.r)) && t.h > 0) bad.add(t);
     }
     if (!bad.size) break;
     bad.forEach(t => t.h--);
@@ -276,7 +316,7 @@ function reachSet(board, start) {
   while (st.length) {
     const c = st.pop();
     for (const n of neighbors(board, c)) {
-      if (n.h - c.h > 1 || seen.has(key(n.q, n.r))) continue;
+      if (n.obs || n.h - c.h > 1 || seen.has(key(n.q, n.r))) continue;
       seen.add(key(n.q, n.r)); st.push(n);
     }
   }
@@ -296,7 +336,7 @@ function reachable(board, units, unit, budget) {
     const [c, t] = open.shift();
     if (c > best.get(key(t.q, t.r)).cost) continue;
     for (const n of neighbors(board, t)) {
-      if (n.h - t.h > (unit.ab === '틈새포착' ? 2 : 1)) continue;
+      if (n.obs || n.h - t.h > (unit.ab === '틈새포착' ? 2 : 1)) continue;
       const o = occ.get(key(n.q, n.r));
       if (o && o.team !== unit.team) continue;
       const nc = c + stepCost(t, n);
@@ -315,6 +355,21 @@ function reachable(board, units, unit, budget) {
 const heightMod = (fromH, toH) => (toH < fromH ? 1 : toH > fromH ? -1 : 0);
 const effRange = (mv, fromH, toH) => Math.max(1, mv.range + heightMod(fromH, toH));
 
+// 시야: 두 칸 사이의 직선 위에 나무·바위가 있으면 막힌다 (양 끝 칸은 제외)
+function losClear(board, a, b) {
+  const n = hexDist(a, b); if (n < 2) return true;
+  const cube = (q, r) => [q, -q - r, r];
+  const A = cube(a.q, a.r), B = cube(b.q, b.r);
+  for (let i = 1; i < n; i++) {
+    const f = (i + 1e-6) / n, x = A[0] + (B[0] - A[0]) * f, y = A[1] + (B[1] - A[1]) * f, z = A[2] + (B[2] - A[2]) * f;
+    let rx = Math.round(x), ry = Math.round(y), rz = Math.round(z);
+    const dx = Math.abs(rx - x), dy = Math.abs(ry - y), dz = Math.abs(rz - z);
+    if (dx > dy && dx > dz) rx = -ry - rz; else if (dy > dz) ry = -rx - rz; else rz = -rx - ry;
+    const t = board.tiles.get(key(rx, rz)); if (t && t.obs) return false;
+  }
+  return true;
+}
+
 // aim: 직선/부채꼴 = 방향 index, 원형 = {q,r}
 function areaTiles(board, pos, mv, aim) {
   const me = board.tiles.get(key(pos.q, pos.r));
@@ -326,6 +381,7 @@ function areaTiles(board, pos, mv, aim) {
     for (let k = 1; k <= mv.range + 1; k++) {
       const t = board.tiles.get(key(me.q + dq * k, me.r + dr * k));
       if (!t) break;
+      if (t.obs) break;   // 나무·바위에 막힌다 (그 칸과 너머는 닿지 않는다)
       if (k <= effRange(mv, me.h, t.h)) out.push(t);
       // 접촉기(돌진): 경로의 첫 번째 유닛에서 멈춘다 (대시는 그 앞까지)
       if (mv.contact && typeof G !== 'undefined' && G && G.units && G.units.some(x => x.alive && x.q === t.q && x.r === t.r && !(x.q === me.q && x.r === me.r))) break;
@@ -335,9 +391,9 @@ function areaTiles(board, pos, mv, aim) {
     const a0 = dirAngle(aim);
     for (const t of board.tiles.values()) {
       const d = hexDist(me, t);
-      if (d < 1 || d > mv.range + 1 || d > effRange(mv, me.h, t.h)) continue;
+      if (d < 1 || d > mv.range + 1 || d > effRange(mv, me.h, t.h) || t.obs) continue;
       const [x, y] = pxv(t.q - me.q, t.r - me.r);
-      if (angDiff(Math.atan2(y, x), a0) <= Math.PI / 6 + 0.02) out.push(t);
+      if (angDiff(Math.atan2(y, x), a0) <= Math.PI / 6 + 0.02 && losClear(board, me, t)) out.push(t);
     }
   } else if (mv.shape === 'circle') {
     if (mv.selfCenter) {
@@ -350,7 +406,7 @@ function areaTiles(board, pos, mv, aim) {
       const c = board.tiles.get(key(aim.q, aim.r));
       if (!c) return out;
       const d = hexDist(me, c);
-      if (d < 1 || d > effRange(mv, me.h, c.h)) return out;
+      if (d < 1 || d > effRange(mv, me.h, c.h) || c.obs || !losClear(board, me, c)) return out;
       for (const t of board.tiles.values()) if (hexDist(c, t) <= (mv.aoe || 1) && t !== me) out.push(t);
     }
   }
@@ -359,7 +415,7 @@ function areaTiles(board, pos, mv, aim) {
 // 조준 가능한 원형 중심 후보
 function circleCenters(board, pos, mv) {
   const me = board.tiles.get(key(pos.q, pos.r));
-  return [...board.tiles.values()].filter(t => { const d = hexDist(me, t); return d >= 1 && d <= effRange(mv, me.h, t.h); });
+  return [...board.tiles.values()].filter(t => { const d = hexDist(me, t); return d >= 1 && d <= effRange(mv, me.h, t.h) && !t.obs && losClear(board, me, t); });
 }
 // 이 기술을 조준할 때 입력이 필요한가 (self / 자기중심 원형은 불필요)
 const needsAim = mv => !(mv.shape === 'self' || (mv.shape === 'circle' && mv.selfCenter));
@@ -421,11 +477,15 @@ function rollTypeDie(choose) {
 const critChance = (mv, user) => [0.05, 0.10, 0.5, 1][Math.min(3, ((mv.fx && mv.fx.crit) || 0) + (user && typeof ab === 'function' && ab(user) === '대운' ? 1 : 0))];
 // 명중률 = 기준 75% + 5%p × (공격자 공격등급 − 방어자 방어등급) + 5%p × (명중랭크 − 회피랭크), 5%~100%
 // 필중 기술(명중 없음)은 100%, 일격필살은 기술 고유 명중률을 5단위로 사용
+// 다음 턴의 행동을 제약하는 변화 기술(잠듦·마비·혼란)은 기본 명중률에서 이만큼(%p) 깎는다.
+// 잠듦: 1~3턴 행동 불가(최강) / 마비: 매 턴 25% 행동 불가 + 스피드 −2 / 혼란: 2~4턴 동안 제약
+const CTRL_ACC_PENALTY = { slp: 30, frz: 30, par: 15, cnf: 10 };
+const ctrlPenalty = mv => (mv.cls === 'status' && mv.fx && mv.fx.ailment && CTRL_ACC_PENALTY[mv.fx.ailment]) || 0;
 function hitChance(att, def, mv) {
   if (mv.acc == null) return 1;
   if (typeof abHit === 'function') { const h = abHit(att, def, mv); if (h.sure) return 1; var accD = h.acc, evaD = h.eva; } else { var accD = att.stages.acc || 0, evaD = def.stages.eva || 0; }
   const base = mv.fx && mv.fx.ohko ? snap5(mv.acc) : CFG.BASE_ACC;
-  const p = base + GRADE_PCT * (effAttack(att) - effDefense(def)) + GRADE_PCT * (accD - evaD);
+  const p = base - ctrlPenalty(mv) + GRADE_PCT * (effAttack(att) - effDefense(def)) + GRADE_PCT * (accD - evaD);
   return Math.max(5, Math.min(100, snap5(p))) / 100;
 }
 

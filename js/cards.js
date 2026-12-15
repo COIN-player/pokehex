@@ -150,7 +150,7 @@ const Cards = (() => {
     const walk = d => `<span class="${d === cur ? 'cur' : ''}">${DEX[d].ko}</span>` + (evolutionsOf(d).length ? ' → ' + evolutionsOf(d).map(walk).join(' / ') : '');
     return walk(EXP.root[dex] || dex);
   };
-  const accText = m => (m.acc == null ? '필중' : m.fx && m.fx.ohko ? `${m.acc}%` : `기본 ${CFG.BASE_ACC}% ± 등급차×5%`);
+  const accText = m => (m.acc == null ? '필중' : m.fx && m.fx.ohko ? `${m.acc}%` : `기본 ${CFG.BASE_ACC - ctrlPenalty(m)}% ± 등급차×5%`);
   const matchups = types => {
     const b = { 4: [], 2: [], 0.5: [], 0.25: [], 0: [] };
     TYPE_DIE.forEach(t => { const m = typeMult(t, types); if (b[m]) b[m].push(t); });
@@ -177,12 +177,11 @@ const Cards = (() => {
         HP <b>${u.hp}/${u.stats.hp}</b> ${u.status ? ` · ${ST_KO[u.status]}` : ''}${u.cnf > 0 ? ' · 혼란' : ''}</div>
       <div class="dsec"><table class="dtab"><tr><th>능력</th><th>기본 등급</th><th>현재(보정 포함)</th></tr>
         ${eff.map(([n, b, e]) => `<tr><td>${n}</td><td>${gsg(b)}</td><td class="${e > b ? 'up' : e < b ? 'dn' : ''}">${gsg(e)}</td></tr>`).join('')}</table>
-        <small class="dim">원작 종족값: HP ${bs.hp} · 공격 ${bs.atk} · 방어 ${bs.def} · 특공 ${bs.spa} · 특방 ${bs.spd} · 스피드 ${bs.spe}<br>
-        등급은 원작 종족값에서 환산한 보드게임 등급(−3~+3)입니다. 공격·방어 등급 차이가 명중률에 5%p씩 반영됩니다.</small></div>
+      </div>
       <div class="dsec"><h4>타입 상성 (받는 피해)</h4>${matchups(d.types)}</div>
       <div class="dsec"><h4>기술 슬롯</h4><table class="dtab mv"><tr><th>슬롯</th><th>기술</th><th>위력</th><th>범위</th><th>명중</th><th>PP</th></tr>${slotsRows}</table></div>
-      <div class="dsec"><h4>진화 계통</h4><div class="fam">${famText(u.dex, u.dex)}</div><small class="dim">${evolutionsOf(u.dex).length ? '진화의 돌로 진화할 수 있다' : '더 이상 진화하지 않는다'}</small></div>
-      <div class="dsec"><h4>특성</h4><b style="color:#fde047">${u.ab || '-'}</b> <small class="dim">(${(ABIL[u.ab] || {}).c ? ({ A: '원작 그대로', B: '변형 적용', C: '대체 효과' })[ABIL[u.ab].c] : ''})</small><br>${abText(u.ab) || '—'}<br><small class="dim">보유 가능 특성: ${d.abilities.map(a => a.ko + (a.hidden ? '(숨겨진)' : '')).join(' · ') || '—'} — 이 게임에서는 숨겨진 특성이 아닌 첫 번째 특성을 사용합니다.</small></div>
+      <div class="dsec"><h4>진화 계통</h4><div class="fam">${famText(u.dex, u.dex)}</div></div>
+      <div class="dsec"><h4>특성</h4><b style="color:#fde047">${u.ab || '-'}</b></div>
     </div>`;
   }
 
@@ -220,6 +219,44 @@ const Cards = (() => {
       const u = G.units[+c.dataset.uid]; if (!u) return;
       if (u.alive) centerOn(u);
       cd.detail(u);
+    });
+  };
+  // ---- 진화 연출: 화면 가운데에서 실루엣이 빛나며 번갈아 깜빡이다가 새 모습으로 바뀐다 ----
+  cd.evolve = function (fromId, toId, { onFlash } = {}) {
+    const real = (f, ms) => window.setTimeout(f, ms);
+    const wait = ms => new Promise(r => real(r, ms));
+    const F = DEX[fromId], T = DEX[toId], color = TYPE_COLOR[T.types[0]] || '#fde047';
+    const el = document.createElement('div'); el.id = 'evoScene'; el.style.setProperty('--ec', color);
+    el.innerHTML = `<div class="ev-rays"></div><div class="ev-msg"></div>
+      <div class="ev-stage"><div class="ev-glow"></div><img class="ev-img" alt="" src="${art(fromId)}"></div>
+      <div class="ev-name"></div>
+      ${Array.from({ length: 22 }, (_, i) => `<i class="ev-sp" style="--a:${i * 16.4}deg;--d:${rr(140, 330)}px;--w:${rr(0, .6)}s"></i>`).join('')}`;
+    document.body.appendChild(el);
+    const img = el.querySelector('.ev-img'), msg = el.querySelector('.ev-msg'), nm = el.querySelector('.ev-name');
+    const pre = new Image(); pre.src = art(toId);
+    return new Promise(async resolve => {
+      let skip = false; el.onclick = () => { skip = true; };
+      const w = async ms => { const t0 = Date.now(); while (Date.now() - t0 < ms && !(skip && ms > 700)) await wait(40); };
+      void el.offsetWidth; el.classList.add('on');
+      msg.textContent = `어라...? ${F.ko}의 모습이...!`; await w(1500);
+      el.classList.add('glow'); img.classList.add('sil');           // 하얀 실루엣
+      // 점점 빨라지는 깜빡임: 이전 모습 ↔ 새 모습의 실루엣
+      let showTo = false;
+      for (const gap of [420, 380, 340, 300, 260, 220, 190, 160, 140, 120, 100, 90, 80, 70, 60]) {
+        showTo = !showTo; img.src = art(showTo ? toId : fromId); img.classList.toggle('big', showTo);
+        await wait(gap);
+      }
+      img.src = art(toId); img.classList.remove('big');
+      el.classList.add('flash'); await wait(520);                    // 번쩍!
+      if (onFlash) onFlash();
+      img.classList.remove('sil'); img.classList.add('pop');
+      el.classList.remove('glow'); el.classList.add('burst');
+      msg.textContent = '축하합니다!';
+      nm.innerHTML = `${F.ko}은(는) <b>${T.ko}</b>(으)로 진화했다!`;
+      el.classList.add('done'); await wait(400); el.classList.remove('flash');
+      await w(2600);
+      el.classList.remove('on'); await wait(350);
+      el.remove(); resolve();
     });
   };
   return cd;

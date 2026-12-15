@@ -15,7 +15,7 @@ const EVENTS = [
         if (isHumanTeam(u.team)) { const i = await askChoice('부활시킬 포켓몬을 고르세요', dead.map(d => ({ label: d.ko, sub: `최대 HP ${d.stats.hp}`, color: TYPE_COLOR[d.types[0]] }))); t = dead[i]; }
         else t = dead.slice().sort((a, b) => b.stats.hp - a.stats.hp)[0];
       }
-      const tile = G.board.tiles.get(key(t.q, t.r)) && !unitAt(t.q, t.r) ? G.board.tiles.get(key(t.q, t.r)) : freeTileNear(u);
+      const tile = G.board.tiles.get(key(t.q, t.r)) && !G.board.tiles.get(key(t.q, t.r)).obs && !unitAt(t.q, t.r) ? G.board.tiles.get(key(t.q, t.r)) : freeTileNear(u);
       if (!tile) { log('부활시킬 빈 자리가 없다. 약초는 시들어 버렸다.'); return; }
       t.q = tile.q; t.r = tile.r; t.alive = true; t.hp = Math.max(1, Math.floor(t.stats.hp / 2));
       t.status = null; t.cnf = 0; t.stages = {};
@@ -45,7 +45,7 @@ const EVENTS = [
   { id: 'bag', ko: '도구 보따리', icon: '🎒', kind: 'good', copies: 3, text: '도구 d6를 굴려 나온 도구 카드를 1장 얻는다.',
     run: async u => {
       const d6 = rnd(1, 6), item = TOOL_D6[d6 - 1];
-      await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]);
+      DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]);
       G.bags[u.team][item]++; log(`🎲 d6=${d6} → ${ITEMS[item].ko} 획득!`, 'good');
     } },
   { id: 'cheer', ko: '응원의 함성', icon: '📣', kind: 'good', copies: 2, text: '살아 있는 아군 전원의 공격이 1등급 오른다.',
@@ -91,25 +91,19 @@ function drawEventCard() {
   return EVENT_BY_ID[G.events.pop()];
 }
 
-// 탐험 권한이 없는 포켓몬의 행동: 특수 이벤트 카드 뽑기
-async function drawEvent(u) {
-  if (G.busy || G.turn.acted || G.over) return;
-  G.busy = true; G.turn.acted = true; UI.mode = 'idle'; renderAll();
+// 탐험 권한이 없는 포켓몬의 탐험 결과 "이벤트 카드 얻기": 특수 이벤트 카드를 뽑아 효과를 적용한다
+async function exploreEvent(u) {
   const my = G;
-  try {
-    log(`🎴 ${u.ko}이(가) 특수 이벤트 카드를 뽑는다!`, 'move');
-    for (let n = 0; n < 3; n++) {
-      const ev = drawEventCard();
-      if (!ev) { log('이벤트 카드가 없다.'); break; }
-      log(`🎴 이벤트 카드: ${ev.ko} — ${ev.text}`, ev.kind === 'bad' ? 'info' : 'good');
-      await Cards.reveal({ html: Cards.event(ev), title: '특수 이벤트 카드!', sub: `${TEAM_NAME[u.team]} — ${u.ko}`, color: EVENT_COLOR[ev.kind], auto: isHumanTeam(u.team) ? 2400 : 2800 });
-      if (G !== my) return;
-      await ev.run(u);
-      G.eventDiscard.push(ev.id);
-      checkFaints();
-      if (G.over || !ev.again) break;
-    }
-  } finally {
-    if (G === my) { G.busy = false; UI.mode = G.turn.moveLeft > 0 ? 'move' : 'idle'; renderAll(); }
+  await Scene.popOut({ kind: 'event' }); await Scene.end();
+  for (let n = 0; n < 3; n++) {   // 행운의 별은 최대 3장까지 이어진다
+    const ev = drawEventCard();
+    if (!ev) { log('이벤트 카드가 없다.'); break; }
+    log(`🎴 이벤트 카드: ${ev.ko} — ${ev.text}`, ev.kind === 'bad' ? 'info' : 'good');
+    await Cards.reveal({ html: Cards.event(ev), title: '특수 이벤트 카드!', sub: `${TEAM_NAME[u.team]} — ${u.ko}`, color: EVENT_COLOR[ev.kind], auto: isHumanTeam(u.team) ? 2400 : 2800 });
+    if (G !== my) return;
+    await ev.run(u);
+    G.eventDiscard.push(ev.id);
+    checkFaints();
+    if (G.over || !ev.again) break;
   }
 }

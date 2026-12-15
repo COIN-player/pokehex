@@ -7,8 +7,8 @@ const spr = id => `images/sprite/${id}.png`;
 
 // ====================== 설정 / 팀 구성 ======================
 // radius: 중심을 뺀 반경. 화면에는 "칸 수" = radius + 1 로 표시 (기본 15칸 = radius 14, 타일 631개)
-const SETUP = { v: 2, teams: [[], []], mode: 'ai', rule: 'explore', radius: 14, blocks: 150, ff: true };
-const BLOCK_DENSITY = 0.24;  // 맵 크기가 바뀔 때 높이 블록 수 자동 설정 비율 (타일 수 대비)
+const SETUP = { v: 3, teams: [[], []], mode: 'ai', rule: 'explore', radius: 14, blocks: 631, ff: true };
+const BLOCK_DENSITY = 1.0;  // 맵 크기가 바뀔 때 높이 블록 수 자동 설정 비율 (타일 수 대비)
 const TEAM_NAME = ['플레이어 1 (파랑)', '플레이어 2 (빨강)'];
 const TEAM_COLOR = ['#3b82f6', '#ef4444'];
 let picker = null;
@@ -17,7 +17,7 @@ function loadSaved() {
   try {
     const s = JSON.parse(localStorage.getItem('pkbg_setup_v2') || 'null');
     if (s) {
-      if (s.v !== 2) { delete s.radius; delete s.blocks; }  // 이전 버전의 작은 맵 설정은 버린다
+      if (s.v !== 3) { delete s.radius; delete s.blocks; }  // 이전 버전의 작은 맵 설정은 버린다
       Object.assign(SETUP, s, { v: 2 });
     }
   } catch (e) { /* ignore */ }
@@ -62,7 +62,7 @@ function renderSetup() {
     box.innerHTML = html;
   }
   const tiles = tileCount(SETUP.radius);
-  $('#blocks').max = tiles;
+  $('#blocks').max = tiles * 2;
   $('#radius').value = SETUP.radius + 1; $('#blocks').value = SETUP.blocks;
   $('#radiusV').textContent = SETUP.radius + 1; $('#blocksV').textContent = SETUP.blocks;
   $('#tilesV').textContent = `(타일 ${tiles}개)`;
@@ -129,7 +129,7 @@ function bindSetup() {
 // ====================== 게임 상태 ======================
 let G = null;
 const UI = { mode: 'idle', move: null, item: null, hover: null };
-const HEX = 34, HSTEP = 14, SZ = 66;
+const HEX = 34, HSTEP = 13, SZ = 66;
 const hexCenter = t => [HEX * SQ3 * (t.q + t.r / 2), HEX * 1.5 * t.r];
 const isHumanTeam = team => SETUP.mode === 'hot' || team === 0;
 const isHuman = u => isHumanTeam(u.team);
@@ -204,6 +204,7 @@ function spawnUnit(team, dex, moves6, tile) {
     id: G.units.length, team, dex, ko: d.ko, types: d.types, stats: st, hp: st.hp, q: tile.q, r: tile.r,
     slots: moves6.map(id => (id ? { id, pp: MOVES[id].pp } : null)),  // 슬롯 6칸 (0,1 공격 / 2,3 변화 / 4,5 자유)
     status: null, slpT: 0, cnf: 0, stages: {}, alive: true, ab: abilityOf(dex),
+    born: G.round || 0,   // 필드에 나온 라운드 (5라운드가 지나면 자동 진화)
     starter: !G.units.some(x => x.team === team),   // 팀의 시작 포켓몬 (표시용. 탐험 권한은 explorerOf = 살아 있는 첫 포켓몬)
   };
   syncMoves(u);
@@ -236,6 +237,7 @@ async function rollTypeD20(team, valid, unit) {
   const my = G, who = TEAM_NAME[team];
   let rerolls = unit && ab(unit) === '통찰' ? 1 : 0;
   for (let i = 0; i < 80; i++) {
+    DiceFx.manual = isHumanTeam(team);
     const d = rnd20();
     if (d <= TYPE_DIE.length) {
       const t = TYPE_DIE[d - 1];
@@ -244,11 +246,13 @@ async function rollTypeD20(team, valid, unit) {
         if (rerolls > 0 && isHumanTeam(team) && (await askChoice(`${TYPE_KO[t]} 속성! 「통찰」로 속성 주사위를 다시 굴릴까요?`, [{ label: '그대로' }, { label: '다시 굴리기' }])) === 1) { rerolls--; abShow(unit, '통찰'); continue; }
         return t;
       }
+      DiceFx.manual = isHumanTeam(team);
       await DiceFx.type(d, who, `d20 = ${d} → ${TYPE_KO[t]} (카드 없음, 다시)`);
       log(`🎲 d20=${d} → ${TYPE_KO[t]} (해당 속성은 없어서 다시 굴림)`, 'info');
       continue;
     }
-    if (d === 19) { await DiceFx.type(d, who, 'd20 = 19 → 다시 굴리기'); log('🎲 d20=19 → 다시 굴리기', 'info'); continue; }
+    if (d === 19) { DiceFx.manual = isHumanTeam(team); await DiceFx.type(d, who, 'd20 = 19 → 다시 굴리기'); log('🎲 d20=19 → 다시 굴리기', 'info'); continue; }
+    DiceFx.manual = isHumanTeam(team);
     await DiceFx.type(d, who, 'd20 = 20 → 원하는 속성 선택!');
     log('🎲 d20=20 → 원하는 속성을 고른다!', 'good');
     const types = TYPE_DIE.filter(t => valid.has(t));
@@ -272,13 +276,53 @@ const explorerOf = team => G.units.find(x => x.team === team && x.alive);
 const canExplore = u => explorerOf(u.team) === u;
 const unitAt = (q, r) => G.units.find(u => u.alive && u.q === q && u.r === r);
 
+const EVOLVE_ROUNDS = 5;   // 필드 위에 이 라운드 수 이상 있었던 포켓몬은 자동으로 진화한다
+const rollOrder = () => alive().map(u => [u, effSpeed(u) + Math.random() * 0.5]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
 function startRound() {
+  const my = G;
   G.round++;
-  G.order = alive().map(u => [u, effSpeed(u) + Math.random() * 0.5]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  G.order = rollOrder();
   G.idx = -1;
   abRoundStart();
   log(`── ${G.round}라운드 ──`, 'round');
-  nextTurn();
+  const due = G.units.some(u => u.alive && G.round - u.born >= EVOLVE_ROUNDS && evolutionsOf(u.dex).length);
+  if (!due) return nextTurn();
+  G.busy = true; renderAll();
+  autoEvolve().catch(e => console.error(e)).then(() => {
+    if (G !== my) return;
+    G.busy = false; G.order = rollOrder(); G.idx = -1; renderAll();
+    nextTurn();
+  });
+}
+
+// 자동 진화: 라운드가 시작될 때 필드에 5라운드 이상 있었던 포켓몬이 진화한다 (진화 후 다시 5라운드)
+async function autoEvolve() {
+  const my = G;
+  for (const u of G.units.slice()) {
+    if (G !== my || G.over) return;
+    if (!u.alive || G.round - u.born < EVOLVE_ROUNDS) continue;
+    const opts = evolutionsOf(u.dex); if (!opts.length) continue;
+    let to = opts[0];
+    if (opts.length > 1) {
+      if (isHumanTeam(u.team)) {
+        const i = await askChoice(`${u.ko}이(가) 진화한다! 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${BG[id].hp} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
+        to = opts[i];
+      } else to = opts[rnd(0, opts.length - 1)];
+    }
+    if (G !== my) return;
+    await playEvolution(u, to);
+  }
+}
+// 진화 연출(화면 가운데) + 실제 진화 처리
+async function playEvolution(u, to) {
+  const from = u.dex, my = G;
+  centerOn(u);
+  log(`✨ ${u.ko}의 모습이...!`, 'good');
+  await Cards.evolve(from, to, { onFlash: () => { evolveUnit(u, to); renderAll(); } });
+  if (G !== my) return;
+  u.born = G.round;
+  Fx.evolve(u);
+  await sleep(500);
 }
 
 // 탐험으로 얻은 새 포켓몬은 영입 시점에 살아 있던 상대 포켓몬이 모두 한 번씩 행동한 뒤에야 첫 턴을 얻는다.
@@ -573,9 +617,7 @@ async function useItem(user, itemId, target) {
     if (it.cure) { target.status = null; target.cnf = 0; log(`${target.ko}의 상태이상이 회복되었다!`, 'good'); float(target, '회복', 'good'); }
     if (it.buff) applyStage(target, it.buff[0], it.buff[1]);
     if (it.evolve) {
-      evolveUnit(target, to); renderAll();
-      Fx.evolve(target);
-      await Cards.reveal({ html: Cards.pokemon(to, { unit: target }), title: '진화!', sub: `${DEX[to].ko}(으)로 진화했다`, color: TYPE_COLOR[DEX[to].types[0]], auto: 2000 });
+      await playEvolution(target, to);
     }
   } finally {
     G.busy = false; UI.item = null;
@@ -588,22 +630,22 @@ async function useItem(user, itemId, target) {
 // 탐험은 공격과 같은 '턴당 1회 행동'이다. d6(+ + − − 0 0): + 기술 얻기 / − 도구 얻기 / 0 포켓몬 얻기
 async function explore(u) {
   if (G.busy || G.turn.acted || G.over) return;
-  if (!canExplore(u)) return drawEvent(u);
   G.busy = true; G.turn.acted = true; UI.mode = 'idle'; renderAll();
   const my = G;
   try {
+    const main = canExplore(u), KO = main ? EXPLORE_KO : EXPLORE_KO_SUB;   // 탐험 권한이 없으면 포켓몬 얻기 대신 이벤트 카드
     let face = rollD6Face(), kind = EXPLORE_MAP[face];
     await Scene.start(u, TEAM_NAME[u.team] + ' · 주사위를 굴려 보자!');
-    await DiceFx.explore(face, `[${face}] → ${EXPLORE_KO[kind]}`, TEAM_NAME[u.team]);
+    DiceFx.manual = isHumanTeam(u.team); await DiceFx.explore(face, `[${face}] → ${KO[kind]}`, TEAM_NAME[u.team]);
     if (ab(u) === '발광') {   // 탐험 d6를 한 번 다시 굴릴 수 있다
-      const redo = isHumanTeam(u.team) ? (await askChoice(`[${EXPLORE_KO[kind]}] 「발광」으로 탐험 주사위를 다시 굴릴까요?`, [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : kind === 'tool';
-      if (redo) { abShow(u, '발광'); log(`${u.ko}의 「발광」! 탐험 주사위를 다시 굴린다.`, 'good'); face = rollD6Face(); kind = EXPLORE_MAP[face]; await DiceFx.explore(face, `[${face}] → ${EXPLORE_KO[kind]}`, TEAM_NAME[u.team]); }
+      const redo = isHumanTeam(u.team) ? (await askChoice(`[${KO[kind]}] 「발광」으로 탐험 주사위를 다시 굴릴까요?`, [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : kind === 'tool';
+      if (redo) { abShow(u, '발광'); log(`${u.ko}의 「발광」! 탐험 주사위를 다시 굴린다.`, 'good'); face = rollD6Face(); kind = EXPLORE_MAP[face]; DiceFx.manual = isHumanTeam(u.team); await DiceFx.explore(face, `[${face}] → ${KO[kind]}`, TEAM_NAME[u.team]); }
     }
     await Scene.rustle(1000);
-    log(`🧭 ${u.ko}의 탐험! 🎲 d6 [${face}] → ${EXPLORE_KO[kind]}`, 'move');
+    log(`🧭 ${u.ko}의 탐험! 🎲 d6 [${face}] → ${KO[kind]}`, 'move');
     if (kind === 'tool') await exploreTool(u);
     else if (kind === 'move') await exploreMove(u);
-    else await explorePokemon(u);
+    else await (main ? explorePokemon(u) : exploreEvent(u));
   } finally {
     await Scene.end();
     if (G === my) { G.busy = false; UI.mode = G.turn.moveLeft > 0 ? 'move' : 'idle'; renderAll(); }
@@ -612,10 +654,10 @@ async function explore(u) {
 
 async function exploreTool(u) {
   let d6 = rnd(1, 6), item = TOOL_D6[d6 - 1];
-  await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]);
+  DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]);
   if (ab(u) === '픽업') {   // 한 번 더 굴려 둘 중 하나를 고른다
     const d2 = rnd(1, 6), item2 = TOOL_D6[d2 - 1];
-    await DiceFx.tool(d2, ITEMS[item2].ko, TEAM_NAME[u.team] + ' (픽업)');
+    DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d2, ITEMS[item2].ko, TEAM_NAME[u.team] + ' (픽업)');
     let pick2;
     if (isHumanTeam(u.team)) pick2 = (await askChoice(`「픽업」: ${ITEMS[item].ko} / ${ITEMS[item2].ko} 중 하나를 고르세요`, [{ label: ITEMS[item].ko }, { label: ITEMS[item2].ko }])) === 1;
     else { const pr = ['evolution-stone', 'attack-up', 'speed-up', 'defense-up', 'potion', 'full-heal']; pick2 = pr.indexOf(item2) < pr.indexOf(item); }
@@ -671,7 +713,7 @@ async function learnMove(u, id) {
 function freeTileNear(u) {
   const occ = new Set(G.units.filter(x => x.alive).map(x => key(x.q, x.r)));
   for (let d = 1; d <= 3; d++) {
-    const c = [...G.board.tiles.values()].filter(t => hexDist(u, t) === d && !occ.has(key(t.q, t.r)));
+    const c = [...G.board.tiles.values()].filter(t => hexDist(u, t) === d && !t.obs && !occ.has(key(t.q, t.r)));
     if (c.length) return c[rnd(0, c.length - 1)];
   }
   return null;
@@ -684,7 +726,7 @@ async function explorePokemon(u) {
   if (!valid.size) return log('더 이상 만날 포켓몬이 없다.');
   // 포켓몬이 걸려도 d6을 한 번 더 굴려 (6 − 보유 수) 이하가 나와야 만난다: 확률 (6 − 보유 수) / 6
   const need = 6 - owned, d6 = rnd(1, 6), got = d6 <= need;
-  await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]);
+  DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]);
   log(`🎲 조우 판정 d6=${d6} (쓰러진 포켓몬 포함 보유 ${owned}마리 → ${need} 이하, ${Math.round(need / 6 * 100)}%) → ${got ? '성공!' : '실패…'}`, got ? 'good' : 'info');
   if (!got) { await Scene.note('앗… 인기척에 놀라 도망쳐 버렸다!'); return; }
   const type = await rollTypeD20(u.team, valid, u);
@@ -705,13 +747,42 @@ async function explorePokemon(u) {
 
 // ====================== 렌더링 ======================
 const corners = (cx, cy, s = HEX) => [30, 90, 150, 210, 270, 330].map(a => [+(cx + s * Math.cos(a * Math.PI / 180)).toFixed(1), +(cy + s * Math.sin(a * Math.PI / 180)).toFixed(1)]);
-const TOP = ['#74b25e', '#d9c27a', '#b1aaa4'];
-const WALL = [['#4f8a3e', '#3f7132'], ['#b09a55', '#8f7c43'], ['#8a847e', '#6f6a65']];
+// 높이별 지형색: 0 초원 · 1 밝은 풀밭 · 2 마른 언덕 · 3 바위산 · 4 만년설 봉우리
+const TOP = ['#6fb457', '#93c85f', '#c8bd6e', '#a7a29b', '#eaf0f4'];
+const WALL = [['#4f8a3e', '#3f7132'], ['#9a7a4e', '#7d6140'], ['#8d7350', '#715a3d'], ['#7d7872', '#645f5a'], ['#a9b3bd', '#8b96a1']];
+const hrand = (q, r, i) => { let h = (Math.imul(q + 99, 73856093) ^ Math.imul(r + 99, 19349663) ^ Math.imul(i + 1, 83492791)) | 0; h = Math.imul(h ^ (h >>> 15), 2246822519); h ^= h >>> 13; return ((h >>> 0) % 10000) / 10000; };
+// 타일 위 장식(나무·꽃·풀·바위·눈): 좌표로 결정되어 다시 그려도 같은 모양이고, 클릭을 방해하지 않는다.
+function decorHtml(t, cx, cy, hasUnit) {
+  const R = i => hrand(t.q, t.r, i), h = t.h;
+  const ox = (R(2) - .5) * 26, oy = (R(3) - .5) * 12;
+  let s = '';
+  const tuft = (x, y, c) => `<path d="M${x - 4} ${y} l2 -6 l2 4 l2 -7 l2 7 l2 -4 l2 6z" fill="${c}" opacity=".85"/>`;
+  if (t.obs === 'tree') {   // 나무: 지나갈 수 없다 (소나무 / 활엽수)
+    const x = cx, y = cy + 8;
+    s += `<ellipse cx="${x}" cy="${y}" rx="17" ry="7" fill="#0003"/><rect x="${x - 3}" y="${y - 12}" width="6" height="14" fill="#6b4a2b"/>`;
+    if (R(7) < .6) s += `<polygon points="${x},${y - 52} ${x - 13},${y - 30} ${x + 13},${y - 30}" fill="#2a7138"/><polygon points="${x},${y - 42} ${x - 16},${y - 18} ${x + 16},${y - 18}" fill="#34853f"/><polygon points="${x},${y - 30} ${x - 19},${y - 6} ${x + 19},${y - 6}" fill="#3e9a4a"/>`;
+    else s += `<circle cx="${x - 9}" cy="${y - 24}" r="14" fill="#3f9b3f"/><circle cx="${x + 9}" cy="${y - 26}" r="14" fill="#48ad48"/><circle cx="${x}" cy="${y - 36}" r="15" fill="#58c056"/><circle cx="${x - 5}" cy="${y - 40}" r="5" fill="#8be07f" opacity=".7"/>`;
+    return `<g class="decor obs" pointer-events="none">${s}</g>`;
+  }
+  if (t.obs === 'rock') {   // 바위: 지나갈 수 없다
+    const x = cx, y = cy + 9, c = h >= 4 ? ['#b8c4cc', '#e9f0f4', '#98a5ae'] : ['#7d776f', '#aaa39a', '#615c56'];
+    s += `<ellipse cx="${x}" cy="${y}" rx="22" ry="8" fill="#0003"/>` +
+      `<polygon points="${x - 21},${y} ${x - 15},${y - 17} ${x - 3},${y - 28} ${x + 10},${y - 24} ${x + 20},${y - 10} ${x + 22},${y}" fill="${c[0]}"/>` +
+      `<polygon points="${x - 15},${y - 17} ${x - 3},${y - 28} ${x + 3},${y - 14} ${x - 6},${y - 6}" fill="${c[1]}"/>` +
+      `<polygon points="${x + 3},${y - 14} ${x + 10},${y - 24} ${x + 20},${y - 10} ${x + 22},${y} ${x + 6},${y}" fill="${c[2]}"/>`;
+    return `<g class="decor obs" pointer-events="none">${s}</g>`;
+  }
+  if (h <= 2 && R(4) < .22) s += tuft(cx + ox, cy + 8 + oy, h === 2 ? '#a79a4e' : h ? '#5c9a3f' : '#4f9138');
+  if (h <= 1 && !hasUnit && R(5) < .13) { const c = ['#ff6b81', '#ffd34e', '#ffffff', '#b59cff'][Math.floor(R(6) * 4)]; s += `<circle cx="${cx - ox}" cy="${cy + 4 - oy}" r="2.6" fill="${c}"/><circle cx="${cx - ox + 6}" cy="${cy + 7 - oy}" r="2.2" fill="${c}"/>`; }
+  if (h === 2 && !hasUnit && R(1) < .1) { const x = cx + ox, y = cy + 6 + oy; s += `<ellipse cx="${x}" cy="${y - 4}" rx="8" ry="6" fill="#5b8f3a"/><ellipse cx="${x - 2}" cy="${y - 6}" rx="4" ry="3" fill="#74ab4c"/>`; }
+  if (h >= 3 && R(4) < .15) s += `<ellipse cx="${cx + ox}" cy="${cy + 6 + oy}" rx="4" ry="2" fill="${h === 4 ? '#c9d3da' : '#8d8780'}"/>`;
+  return s ? `<g class="decor" pointer-events="none">${s}</g>` : '';
+}
 
 function buildSvg() {
   const ts = [...G.board.tiles.values()];
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-  ts.forEach(t => { const [x, y] = hexCenter(t); x0 = Math.min(x0, x - HEX); x1 = Math.max(x1, x + HEX); y0 = Math.min(y0, y - HEX - 2 * HSTEP - SZ * 0.9); y1 = Math.max(y1, y + HEX + 4); });
+  ts.forEach(t => { const [x, y] = hexCenter(t); x0 = Math.min(x0, x - HEX); x1 = Math.max(x1, x + HEX); y0 = Math.min(y0, y - HEX - CFG.MAX_H * HSTEP - SZ * 0.9); y1 = Math.max(y1, y + HEX + 4); });
   CAM.full = { x: x0 - 10, y: y0, w: x1 - x0 + 20, h: y1 - y0 + 10 };
   const svg = $('#svg'), cw = svg.clientWidth || 800, ch = svg.clientHeight || 600;
   CAM.fitW = Math.max(CAM.full.w, CAM.full.h * cw / ch);
@@ -800,13 +871,18 @@ function renderBoard() {
     const c = corners(cx, cy), pts = c.map(p => p.join(',')).join(' ');
     const wh = t.h * HSTEP;
     s += `<g class="hex">`;
-    if (wh) {
-      s += `<polygon points="${c[0]} ${c[1]} ${c[1][0]},${c[1][1] + wh} ${c[0][0]},${c[0][1] + wh}" fill="${WALL[t.h][1]}"/>`;
-      s += `<polygon points="${c[1]} ${c[2]} ${c[2][0]},${c[2][1] + wh} ${c[1][0]},${c[1][1] + wh}" fill="${WALL[t.h][0]}"/>`;
+    if (wh) {   // 절벽: 높이 단계마다 색이 다른 지층 (위쪽 단일수록 위 층)
+      for (let lv = t.h; lv >= 1; lv--) {
+        const o = (t.h - lv) * HSTEP, W = WALL[lv];
+        s += `<polygon points="${c[0][0]},${c[0][1] + o} ${c[1][0]},${c[1][1] + o} ${c[1][0]},${c[1][1] + o + HSTEP} ${c[0][0]},${c[0][1] + o + HSTEP}" fill="${W[1]}"/>`;
+        s += `<polygon points="${c[1][0]},${c[1][1] + o} ${c[2][0]},${c[2][1] + o} ${c[2][0]},${c[2][1] + o + HSTEP} ${c[1][0]},${c[1][1] + o + HSTEP}" fill="${W[0]}"/>`;
+      }
+      s += `<polyline points="${c[0]} ${c[1]} ${c[2]}" fill="none" stroke="#ffffff55" stroke-width="1.5" style="pointer-events:none"/>`;
     }
     const shade = (t.q + 2 * t.r) % 3 === 0 ? 0.06 : 0;
     s += `<polygon class="top" data-k="${k}" points="${pts}" fill="${TOP[t.h]}"/>`;
     if (shade) s += `<polygon class="shade" points="${pts}" style="pointer-events:none"/>`;
+    s += decorHtml(t, cx, cy, !!unitAt(t.q, t.r));
     if (t.h) s += `<text class="hnum" x="${cx}" y="${cy + 4}">${t.h}</text>`;
     s += `<polygon class="hl" id="hl_${t.q}_${t.r}" data-k="${k}" points="${pts}"/>`;
     const u = unitAt(t.q, t.r);
@@ -848,6 +924,7 @@ function paintOverlay() {
   const u = G.turn.unit, human = isHuman(u) && !G.over && !G.turn.ended;
   add(u, 'hl-active');
   let info = '';
+  const prev = [];   // 조준 미리보기: 대상 위에 띄울 예상 피해/명중 라벨 (터치에서도 보인다)
   if (human) {
     if (UI.mode === 'move' && G.turn.moveLeft > 0) {
       const reach = reachable(G.board, G.units, u, G.turn.moveLeft);
@@ -858,6 +935,12 @@ function paintOverlay() {
         if (needsAim(mv)) {
           if (mv.shape === 'circle') circleCenters(G.board, u, mv).forEach(t => add(t, 'hl-aim'));
           else for (let d = 0; d < 6; d++) areaTiles(G.board, u, mv, d).forEach(t => add(t, 'hl-aim'));
+          // 이 기술로 맞힐 수 있는 적은 붉게 빛난다 → 그 적을 바로 클릭하면 조준·공격이 한 번에 끝난다
+          const reachK = new Set();
+          if (mv.shape === 'circle') circleCenters(G.board, u, mv).forEach(t => reachK.add(key(t.q, t.r)));
+          else for (let d = 0; d < 6; d++) areaTiles(G.board, u, mv, d).forEach(t => reachK.add(key(t.q, t.r)));
+          UI.targets = G.units.filter(x => x.alive && x !== u && x.team !== u.team && reachK.has(key(x.q, x.r)));
+          UI.targets.forEach(x => add(x, 'hl-target'));
         }
         const aim = needsAim(mv) ? previewAim() : null;
         if (!needsAim(mv) || aim != null) {
@@ -869,10 +952,17 @@ function paintOverlay() {
           info = tg.length ? '대상: ' + tg.map(x => {
             const ally = x.team === u.team;
             let t = `${x.ko}${ally ? '(아군!)' : ''}`;
-            if (mv.cls !== 'status' && mv.power) { const e = typeMult(mv.type, x.types); t += e === 0 ? ' 무효' : e > 1 ? ' 효과↑' : e < 1 ? ' 효과↓' : ''; t += ` ~${calcDamage(u, x, mv, { rand: .95, crit: false }).dmg}`; }
+            let lab = '', cls = '';
+            if (mv.cls !== 'status' && mv.power) {
+              const e = typeMult(mv.type, x.types), dm = calcDamage(u, x, mv, { rand: .95, crit: false }).dmg;
+              t += e === 0 ? ' 무효' : e > 1 ? ' 효과↑' : e < 1 ? ' 효과↓' : ''; t += ` ~${dm}`;
+              lab = e === 0 ? '무효' : `~${dm}`; cls = e === 0 ? 'zero' : e > 1 ? 'up' : e < 1 ? 'dn' : '';
+              if (!ally || mv.cls !== 'status') lab += ` · ${Math.round(hitChance(u, x, mv) * 100)}%`;
+            } else if (!ally) lab = `명중 ${Math.round(hitChance(u, x, mv) * 100)}%`;
             if (!ally || mv.cls !== 'status') t += ` (명중 ${Math.round(hitChance(u, x, mv) * 100)}%)`;
+            if (lab) prev.push({ x, lab, cls, ally });
             return t;
-          }).join(', ') : (needsAim(mv) && aim == null ? '방향/위치를 선택하세요 (우클릭: 취소)' : '대상 없음');
+          }).join(', ') : (needsAim(mv) && aim == null ? (UI.targets && UI.targets.length ? `맞힐 수 있는 적 ${UI.targets.length}명 (붉게 빛나는 칸) — 클릭하면 바로 공격` : '지금은 사정거리 안에 적이 없습니다. 이동하거나 다른 기술을 고르세요') : '대상 없음');
         }
       }
     } else if (UI.mode === 'item' && UI.item) {
@@ -880,6 +970,13 @@ function paintOverlay() {
     }
   }
   $('#aimInfo').textContent = info;
+  let gp = document.getElementById('gPrev');
+  if (!gp) { gp = document.createElementNS('http://www.w3.org/2000/svg', 'g'); gp.id = 'gPrev'; gp.style.pointerEvents = 'none'; $('#svg').appendChild(gp); }
+  const cs = camSize(), sc = Math.max(1, Math.min(2.6, cs.w / cs.cw * 0.95));   // 맵을 멀리서 봐도 라벨이 읽히도록 확대 배율에 맞춰 키운다
+  gp.innerHTML = prev.map(({ x, lab, cls }) => {
+    const tl = G.board.tiles.get(key(x.q, x.r)), [px, py0] = hexCenter(tl), py = py0 - tl.h * HSTEP - SZ * 0.95, w = lab.length * 9 + 16;
+    return `<g class="pvl ${cls}" transform="translate(${px} ${py}) scale(${sc})"><rect x="${-w / 2}" y="-14" width="${w}" height="22" rx="11"/><text x="0" y="2">${lab}</text></g>`;
+  }).join('');
   G.board.tiles.forEach(t => {
     const el = document.getElementById(`hl_${t.q}_${t.r}`);
     if (el) el.setAttribute('class', 'hl' + (cls[key(t.q, t.r)] || ''));
@@ -891,37 +988,37 @@ function stageText(u) {
   const a = Object.entries(u.stages).filter(([, v]) => v).map(([k, v]) => `${STAT_KO[k]}${v > 0 ? '+' : ''}${v}`);
   return a.join(' ');
 }
+// 포켓몬 정보 카드: 이름·타입 / HP / 특성명 / 공격·방어·스피드만 보여 준다
 function unitCard(u, detailed) {
-  const hpR = u.hp / u.stats.hp;
+  const hpR = u.hp / u.stats.hp, A = ab(u);
+  const st = (n, v) => `<span class="us"><i>${n}</i><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${sg(v)}</b></span>`;
   return `<div class="ucard" data-uid="${u.id}" title="클릭: 상세 데이터" style="cursor:pointer"><img src="${spr(u.dex)}"><div class="ub">
-    <b style="color:${TEAM_COLOR[u.team]}">${u.ko}</b> ${u.types.map(x => `<span class="tchip" style="background:${TYPE_COLOR[x]}">${TYPE_KO[x]}</span>`).join('')}
-    <div class="hpbar"><i style="width:${hpR * 100}%;background:${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"></i></div>
-    <small>HP ${u.hp}/${u.stats.hp} ${u.status ? `· ${ST_KO[u.status]}` : ''} ${u.cnf > 0 ? '· 혼란' : ''} ${stageText(u)}</small>
-    ${detailed && ab(u) ? `<small class="abl" title="${abText(ab(u))}">특성 <b>${ab(u)}</b> — ${abText(ab(u))}</small>` : ''}
-    ${detailed ? `<small>공격 ${sg(effAttack(u))} · 방어 ${sg(effDefense(u))} · 스피드 ${sg(effSpeed(u))} (이동 ${movePoints(u)}) · 높이 ${G.board.tiles.get(key(u.q, u.r)).h}</small>` : ''}
+    <div class="un"><b style="color:${TEAM_COLOR[u.team]}">${u.ko}</b> ${u.types.map(x => `<span class="tchip" style="background:${TYPE_COLOR[x]}">${TYPE_KO[x]}</span>`).join('')}</div>
+    <div class="hpline"><div class="hpbar"><i style="width:${hpR * 100}%;background:${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"></i></div><span class="hpt">HP ${u.hp}/${u.stats.hp}</span></div>
+    <div class="uab">${A ? `특성 <b title="${abText(A)}">${A}</b>` : ''}</div>
+    <div class="ustats">${st('공격', effAttack(u))}${st('방어', effDefense(u))}${st('스피드', effSpeed(u))}</div>
   </div></div>`;
 }
-
 function renderPanel() {
   const t = G.turn, u = t.unit, human = isHuman(u) && !G.over && !t.ended;
   $('#round').textContent = `라운드 ${G.round}`;
   $('#order').innerHTML = G.order.map((x, i) => `<span class="oi ${i === G.idx ? 'cur' : ''} ${!x.alive ? 'dead' : i < G.idx || x.waitFor ? 'done' : ''}" style="border-color:${TEAM_COLOR[x.team]}" title="${x.ko} (클릭: 상세 데이터)" data-uid="${x.id}"><img src="${spr(x.dex)}"></span>`).join('');
   $('#active').innerHTML = unitCard(u, true) +
-    `<div class="mpline">이동력 <b>${t.moveLeft}</b>/${t.moveMax} · 행동(공격/탐험) <b>${t.acted ? '사용함' : '가능'}</b></div>`;
+    `<div class="mpline">이동력 <b>${t.moveLeft}</b>/${t.moveMax} · 행동 <b>${t.acted ? '사용함' : '가능'}</b></div>`;
   const dis = !human || G.busy;
   const bm = $('#bMove'), ba = $('#bAtk'), bx = $('#bExplore'), bi = $('#bItem'), be = $('#bEnd');
   const bagTotal = Object.values(G.bags[u.team]).reduce((a, b) => a + b, 0);
-  bm.disabled = dis || t.moveLeft <= 0; ba.disabled = dis || t.acted; bx.disabled = dis || t.acted; const ce = canExplore(u); bx.textContent = ce ? '탐험' : '이벤트 카드'; bx.title = ce ? '' : '탐험 권한이 없는 포켓몬은 특수 이벤트 카드를 뽑습니다';
+  bm.disabled = dis || t.moveLeft <= 0; ba.disabled = dis || t.acted; bx.disabled = dis || t.acted; const ce = canExplore(u); bx.textContent = '탐험'; bx.title = ce ? '' : '탐험 권한이 없는 포켓몬: 포켓몬 대신 특수 이벤트 카드를 얻습니다';
   bi.disabled = dis || bagTotal <= 0; be.disabled = dis;
   [bm, ba, bi].forEach(b => b.classList.remove('on'));
   if (UI.mode === 'move') bm.classList.add('on'); if (UI.mode === 'aim') ba.classList.add('on'); if (UI.mode === 'item') bi.classList.add('on');
   let sub = '';
   if (human && UI.mode === 'aim' || (human && UI.mode === 'idle' && false)) sub = '';
-  if (human && !t.acted && (UI.mode === 'aim' || UI.mode === 'atkList')) {
+  if (human && !t.acted && UI.mode !== 'item') {   // 기술 목록은 내 턴에 항상 보인다: 기술을 바로 눌러 조준 시작
     sub = unitMoves(u).map((slot, i) => {
       const m = mvOf(slot), off = slot.pp <= 0;
-      return `<button class="mv ${UI.move === i ? 'on' : ''}" data-i="${i}" ${off ? 'disabled' : ''} style="border-left:6px solid ${TYPE_COLOR[m.type]}">
-        <b>${m.ko}</b> <span class="mt">${CLS_KO[m.cls]}${m.power ? ' ' + m.power : ''}</span><span class="pp">PP ${slot.virtual ? '∞' : slot.pp}</span>
+      return `<button class="mv ${UI.move === i ? 'on' : ''}" data-i="${i}" ${off ? 'disabled' : ''} style="border-left:6px solid ${TYPE_COLOR[m.type]}" title="꾹 누르면 상세 정보">
+        <span class="mk">${i + 1}</span><b>${m.ko}</b> <span class="mt">${CLS_KO[m.cls]}${m.power ? ' ' + m.power : ''}</span><span class="pp">PP ${slot.virtual ? '∞' : slot.pp}</span>
         <small>${moveRangeText(m)}${fxText(m) ? ' · ' + fxText(m) : ''}</small></button>`;
     }).join('');
     if (UI.move != null && curMove() && !needsAim(curMove())) sub += `<button id="bUse" class="use">사용!</button>`;
@@ -930,12 +1027,75 @@ function renderPanel() {
     sub = Object.keys(ITEMS).map(id => `<button class="mv ${UI.item === id ? 'on' : ''}" data-item="${id}" ${bag[id] <= 0 ? 'disabled' : ''}><b>${ITEMS[id].ko}</b> ×${bag[id]} <small>${ITEMS[id].desc} · 자신/인접 아군에게 · 행동 소모 없음</small></button>`).join('');
   }
   $('#sub').innerHTML = sub;
-  const hint = !human ? (G.over ? '게임 종료' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'move' ? '파란 칸을 클릭해 이동 (높은 칸으로 오를 땐 이동력 +1, 2단 차이는 불가)' : UI.mode === 'aim' ? '기술을 고르고 방향/위치를 클릭' : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : '';
+  $('#bCancel').disabled = !(human && ((UI.mode === 'aim' && UI.move != null) || (UI.mode === 'item' && UI.item)));
+  const hint = !human ? (G.over ? '게임 종료' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~6) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
   $('#hint').textContent = hint;
   $('#bags').textContent = `[도구] ` + Object.keys(ITEMS).map(id => `${ITEMS[id].ko}×${G.bags[u.team][id]}`).join(' ') + ` · 팀 ${alive(u.team).length}/6마리`;
 }
 function renderAll() { renderBoard(); renderPanel(); Cards.renderHand(); }
 
+// ====================== 행동 가이드 ======================
+// 화면의 각 부분을 차례로 강조하면서 "무엇을 볼 수 있고(👁) 무엇을 할 수 있는지(👆)"를 짧게 알려 준다.
+function guideSteps() {
+  const t = G && G.turn, u = t && t.unit, mine = u && isHuman(u) && !G.over && !t.ended;
+  const can = [];
+  if (!mine) can.push('지금은 상대 턴입니다. 끝날 때까지 화면을 살펴보세요');
+  else {
+    if (t.moveLeft > 0) can.push(`이동 가능 (이동력 ${t.moveLeft})`);
+    if (!t.acted) can.push('공격 또는 탐험 1회 가능');
+    if (Object.values(G.bags[u.team]).some(n => n > 0)) can.push('도구 사용 가능 (행동 소모 없음)');
+    can.push('끝나면 「턴 종료」');
+  }
+  const touch = !!UI.touch || matchMedia('(pointer: coarse)').matches;
+  return [
+    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '이동 / 공격 / 탐험 / 도구 / 턴 종료 / 취소 버튼으로 진행합니다' },
+    { sel: '#order', ico: '🔢', title: '행동 순서', see: '이번 라운드에 행동할 포켓몬 순서 (노랑 테두리 = 지금 차례)', do: touch ? '아이콘을 탭하면 포켓몬 상세' : '아이콘을 클릭하면 포켓몬 상세' },
+    { sel: '#active', ico: '🐾', title: '지금 차례인 포켓몬', see: '타입 · HP · 특성 · 공격 / 방어 / 스피드 · 남은 이동력과 행동', do: '카드를 누르면 상세 데이터' },
+    { sel: '#svg', ico: '🗺️', title: '맵', see: '지형 색 = 높이 (0~4) · 🌲나무·바위는 이동·공격이 막힘 · 머리 위 HP 바', do: touch ? '한 손가락으로 끌어 이동 · 두 손가락으로 확대/축소 · 파란 칸 탭 = 이동' : '드래그로 이동 · 휠로 확대/축소 · 파란 칸 클릭 = 이동' },
+    { sel: '#sub', ico: '⚔️', title: '기술 목록', see: '기술 이름 · 위력 · 남은 PP (번호 = 키보드 1~6)', do: touch ? '탭 = 선택 · 꾹 누르기 = 기술 상세' : '클릭 = 선택 · 꾹 누르기/우클릭 = 기술 상세' },
+    { sel: '#svg', ico: '🎯', title: '공격 조준', see: '붉게 빛나는 적 = 맞힐 수 있는 상대 · 머리 위 예상 피해와 명중률', do: touch ? '적을 탭(미리보기) → 같은 칸을 한 번 더 탭하면 공격' : '적을 클릭하면 바로 공격 (Esc = 취소)' },
+    { sel: '#hand', ico: '🃏', title: '우리 팀 카드', see: '양 팀 포켓몬의 HP · 쓰러진 포켓몬은 흐리게', do: '카드를 누르면 포켓몬 상세' },
+  ];
+}
+let GD = { i: 0, steps: [] };
+function openGuide() {
+  if (!G) return;
+  GD = { i: 0, steps: guideSteps() };
+  let ov = document.getElementById('guide');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'guide';
+    ov.innerHTML = '<div id="gdSpot"></div><div id="gdTip"></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e => { if (e.target.id === 'guide') closeGuide(); });
+    window.addEventListener('resize', () => document.getElementById('guide')?.classList.contains('show') && renderGuide());
+  }
+  ov.classList.add('show'); renderGuide();
+}
+function closeGuide() { const ov = document.getElementById('guide'); if (ov) ov.classList.remove('show'); }
+function renderGuide() {
+  const st = GD.steps[GD.i], ov = document.getElementById('guide'); if (!st || !ov) return;
+  const el = document.querySelector(st.sel);
+  if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  const r = el ? el.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
+  const pad = 4, sp = document.getElementById('gdSpot'), tip = document.getElementById('gdTip');
+  const x = Math.max(2, r.left - pad), y = Math.max(2, r.top - pad), w = Math.min(innerWidth - 4, r.width + pad * 2), h = Math.min(innerHeight - 4, r.height + pad * 2);
+  Object.assign(sp.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+  const n = GD.steps.length;
+  tip.innerHTML = `<div class="gd-h"><span>${st.ico} ${st.title}</span><i>${GD.i + 1}/${n}</i></div>
+    <div class="gd-r"><b>👁 볼 수 있는 것</b>${st.see}</div><div class="gd-r"><b>👆 할 수 있는 것</b>${st.do}</div>
+    <div class="gd-b"><button data-g="x">닫기</button><span></span><button data-g="p" ${GD.i ? '' : 'disabled'}>이전</button><button data-g="n" class="pri">${GD.i === n - 1 ? '완료' : '다음'}</button></div>`;
+  tip.style.visibility = 'hidden'; tip.style.left = '0px'; tip.style.top = '0px';
+  const tw = Math.min(tip.offsetWidth, innerWidth - 16), th = tip.offsetHeight;
+  const below = y + h + 10 + th <= innerHeight, above = y - 10 - th >= 0;
+  let ty = below ? y + h + 10 : above ? y - 10 - th : Math.max(8, innerHeight - th - 8);
+  tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, x + w / 2 - tw / 2)) + 'px'; tip.style.top = ty + 'px'; tip.style.visibility = '';
+  tip.onclick = e => {
+    const b = e.target.closest('button[data-g]'); if (!b) return;
+    if (b.dataset.g === 'x') closeGuide();
+    else if (b.dataset.g === 'p') { GD.i = Math.max(0, GD.i - 1); renderGuide(); }
+    else if (GD.i >= n - 1) closeGuide(); else { GD.i++; renderGuide(); }
+  };
+}
 // ====================== 입력 ======================
 function bindGame() {
   const svg = $('#svg');
@@ -961,7 +1121,17 @@ function bindGame() {
   });
   bindCamera(); Cards.bind();
   svg.addEventListener('contextmenu', e => { e.preventDefault(); cancelMode(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') cancelMode(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (closeMoveDetail()) return; cancelMode(); return; }
+    if (/^[1-6]$/.test(e.key) && G && G.turn && !G.over && !G.busy && isHuman(G.turn.unit) && !G.turn.acted && !G.turn.ended && UI.mode !== 'item' && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) {
+      const i = +e.key - 1, slot = unitMoves(G.turn.unit)[i];
+      if (!slot || slot.pp <= 0) return;
+      if (UI.move === i && UI.mode === 'aim' && !needsAim(curMove())) { resolveMove(G.turn.unit, i, null); return; }
+      UI.tapK = null; UI.move = i; UI.mode = 'aim'; renderAll();
+    }
+  });
+  bindMoveLongPress();
+  $('#bGuide').onclick = openGuide;
   $('#bMove').onclick = () => { UI.mode = 'move'; UI.move = null; renderAll(); };
   $('#bAtk').onclick = () => { UI.mode = 'aim'; UI.move = null; renderAll(); };
   $('#bItem').onclick = () => { UI.mode = 'item'; UI.item = null; UI.move = null; renderAll(); };
@@ -970,12 +1140,56 @@ function bindGame() {
   $('#bCancel').onclick = () => { UI.hover = null; cancelMode(); };
   $('#sub').addEventListener('click', e => {
     const m = e.target.closest('.mv[data-i]');
-    if (m) { UI.tapK = null; UI.move = +m.dataset.i; UI.mode = 'aim'; renderAll(); return; }
+    if (m) {
+      if (LP.fired) { LP.fired = false; return; }   // 꾹 눌러서 상세를 연 뒤의 클릭은 무시
+      const i = +m.dataset.i;
+      if (UI.move === i && UI.mode === 'aim' && curMove() && !needsAim(curMove())) { resolveMove(G.turn.unit, i, null); return; }   // 선택된 자기 대상 기술을 한 번 더 누르면 사용
+      UI.tapK = null; UI.move = i; UI.mode = 'aim'; renderAll(); return;
+    }
     const it = e.target.closest('.mv[data-item]');
     if (it) { UI.item = it.dataset.item; renderAll(); return; }
     if (e.target.closest('#bUse')) { resolveMove(G.turn.unit, UI.move, null); }
   });
   $('#again').onclick = () => { $('#game').classList.add('hidden'); $('#setup').classList.remove('hidden'); G = null; renderSetup(); };
+}
+// ---- 기술 꾹 누르기(롱프레스) → 상세 정보 ----
+const LP = { t: null, fired: false };
+function moveDetailHtml(m, slot, u) {
+  const stab = u && u.types.includes(m.type), crit = critChance(m, u);
+  const acc = m.acc == null ? '필중' : m.fx && m.fx.ohko ? `${m.acc}%` : `기본 ${CFG.BASE_ACC - ctrlPenalty(m)}% ± 공격·방어 등급차 ×5%p`;
+  const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
+  const SH = { line: '직선: 선택한 방향으로 한 줄', cone: '부채꼴: 선택한 방향의 넓게 퍼지는 범위', circle: m.selfCenter ? '원형: 자기 주변 전체' : '원형: 고른 칸을 중심으로 폭발', self: '자신에게 사용' };
+  const f = m.fx || {}, extra = [];
+  if (f.ailment) extra.push(`${ST_KO[f.ailment]} (${f.ailChance}%)`);
+  if (f.stats) extra.push(f.stats.map(([s, c]) => `${STAT_KO[s]} ${c > 0 ? '+' : ''}${c}`).join(', ') + (f.statTarget === 'self' ? ' (자신)' : ' (상대)') + (f.statChance && f.statChance < 100 ? ` ${f.statChance}%` : ''));
+  return `<div class="mvd-h" style="border-color:${TYPE_COLOR[m.type]}"><b>${m.ko}</b><span class="tchip" style="background:${TYPE_COLOR[m.type]}">${TYPE_KO[m.type]}</span><span class="tchip" style="background:#475569">${CLS_KO[m.cls]}</span></div>
+    <table>${row('위력', m.power ? m.power + (stab ? ' <small>(자속 보정 ×1.5)</small>' : '') : m.fx && (m.fx.fixed || m.fx.ohko) ? '고정 효과' : '—')}
+    ${row('명중', acc)}${row('급소율', Math.round(crit * 100) + '%')}${row('PP', slot ? (slot.virtual ? '∞' : `${slot.pp} / ${m.pp}`) : m.pp)}
+    ${row('범위', `${moveRangeText(m)}<br><small>${SH[m.shape] || ''}</small>`)}
+    ${m.contact ? row('돌진', '직선 위 첫 상대 바로 앞까지 대시한 뒤 그 상대만 공격') : ''}
+    ${fxText(m) ? row('효과', fxText(m)) : ''}${(f.ailChance && f.ailChance < 100) || (f.statChance && f.statChance < 100) ? row('발동 확률', extra.join(' / ')) : ''}
+    ${row('지형', '나무·바위는 막고, 낮은 곳의 적은 사거리 +1 / 높은 곳의 적은 −1')}</table>
+    <div class="mvd-x">아무 곳이나 누르면 닫힙니다</div>`;
+}
+function showMoveDetail(i) {
+  if (!G || !G.turn) return;
+  const u = G.turn.unit, slot = unitMoves(u)[i]; if (!slot) return;
+  let el = document.getElementById('mvDetail');
+  if (!el) { el = document.createElement('div'); el.id = 'mvDetail'; document.body.appendChild(el); el.addEventListener('click', closeMoveDetail); }
+  el.innerHTML = `<div class="mvd-box">${moveDetailHtml(mvOf(slot), slot, u)}</div>`; el.classList.add('show');
+}
+function closeMoveDetail() { const el = document.getElementById('mvDetail'); if (el && el.classList.contains('show')) { el.classList.remove('show'); return true; } return false; }
+function bindMoveLongPress() {
+  const sub = $('#sub'); let sx = 0, sy = 0;
+  const clear = () => { if (LP.t) { clearTimeout(LP.t); LP.t = null; } };
+  sub.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.mv[data-i]'); if (!b) return;
+    sx = e.clientX; sy = e.clientY; LP.fired = false; clear();
+    LP.t = setTimeout(() => { LP.t = null; LP.fired = true; showMoveDetail(+b.dataset.i); }, 450);
+  });
+  sub.addEventListener('pointermove', e => { if (LP.t && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clear(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => sub.addEventListener(ev, clear));
+  sub.addEventListener('contextmenu', e => { const b = e.target.closest('.mv[data-i]'); if (b) { e.preventDefault(); LP.fired = false; showMoveDetail(+b.dataset.i); } });   // 데스크톱 우클릭, 모바일 길게 누르기
 }
 function cancelMode() { UI.tapK = null; if (!G || !G.turn) return; if (UI.mode === 'aim' && UI.move != null) UI.move = null; else UI.mode = 'move'; renderAll(); }
 function showHover(k) {
@@ -983,7 +1197,7 @@ function showHover(k) {
   if (!k) { el.innerHTML = ''; return; }
   const t = G.board.tiles.get(k); if (!t) return;
   const u = unitAt(t.q, t.r);
-  el.innerHTML = `<small>타일 (${t.q},${t.r}) 높이 ${t.h}</small>` + (u ? unitCard(u, true) + `<small>기술: ${u.moves.map(m => MOVES[m.id].ko).join(', ')}</small>` : '');
+  el.innerHTML = `<small>타일 (${t.q},${t.r}) 높이 ${t.h}${t.obs ? ' · ' + (t.obs === 'tree' ? '나무(지나갈 수 없음)' : '바위(지나갈 수 없음)') : ''}</small>` + (u ? unitCard(u, true) : '');
 }
 
 function onHex(k) {
