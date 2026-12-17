@@ -93,6 +93,7 @@ const Sfx = (() => {
   }
   function play(name) {
     const s = S[name];
+    if (typeof simSpeed === 'function' && simSpeed() >= 1000) return;   // 최고속 시뮬레이션은 소리 생략
     if (!s || !cfg('on') || !cfg(s[0]) || !ctx || !ensure()) return;   // ctx 는 첫 터치/클릭에서 만들어진다
     master.gain.value = cfg('volume') / 100;
     s[1]({ c: ctx, t: ctx.currentTime + .01, out: master, noise: noiseBuf });
@@ -113,6 +114,7 @@ const Sfx = (() => {
     return cries.get(dex);
   }
   async function cry(dex, delay = 0) {
+    if (typeof simSpeed === 'function' && simSpeed() >= 1000) return false;
     if (typeof isMega === 'function' && isMega(dex)) dex = DEX[dex].megaBase;
     if (!cfg('on') || !cfg('cry') || !ctx || !ensure()) return false;
     const at = ctx.currentTime + delay, buf = await loadCry(dex);

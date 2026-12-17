@@ -1,13 +1,22 @@
 // 게임 진행 / 화면 / 입력
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 컴퓨터 vs 컴퓨터 진행 속도: 1배 / 4배 / 최고속(연출·소리 생략)
+const SPEEDS = { '1': 1, '4': 4, 'max': 1000 };
+const simSpeed = () => (SETUP.mode === 'cvc' ? SPEEDS[SETUP.speed] || 1 : 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms / simSpeed()));
+function applySpeed() {
+  DiceFx.enabled = simSpeed() < 1000;
+  DiceFx.fast = simSpeed() > 1;
+  Fx.enabled = simSpeed() < 1000;
+  Fx.ts = 1 / simSpeed();
+}
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const spr = id => `images/sprite/${imgId(id)}.png`;
 
 // ====================== 설정 / 팀 구성 ======================
 // radius: 중심을 뺀 반경. 화면에는 "칸 수" = radius + 1 로 표시 (기본 15칸 = radius 14, 타일 631개)
-const SETUP = { v: 3, teams: [[], []], mode: 'ai', rule: 'explore', radius: 14, blocks: 631, ff: true };
+const SETUP = { v: 3, teams: [[], []], mode: 'ai', speed: '4', rule: 'explore', radius: 14, blocks: 631, ff: true };
 const BLOCK_DENSITY = 1.0;  // 맵 크기가 바뀔 때 높이 블록 수 자동 설정 비율 (타일 수 대비)
 const TEAM_NAME = ['플레이어 1 (파랑)', '플레이어 2 (빨강)'];
 const TEAM_COLOR = ['#3b82f6', '#ef4444'];
@@ -124,6 +133,7 @@ function bindSetup() {
   $('#rule').onchange = e => { SETUP.rule = e.target.value; renderSetup(); };
   $('#ff').onchange = e => { SETUP.ff = e.target.checked; saveSetup(); };
   $('#startBtn').onclick = startGame;
+  $('#speed').onchange = e => { SETUP.speed = e.target.value; saveSetup(); if (G) applySpeed(); };
 }
 
 // ====================== 게임 상태 ======================
@@ -131,7 +141,7 @@ let G = null;
 const UI = { mode: 'idle', move: null, item: null, hover: null, walking: null };
 const HEX = 34, HSTEP = 13, SZ = 66;
 const hexCenter = t => [HEX * SQ3 * (t.q + t.r / 2), HEX * 1.5 * t.r];
-const isHumanTeam = team => SETUP.mode === 'hot' || team === 0;
+const isHumanTeam = team => SETUP.mode === 'hot' || (SETUP.mode === 'ai' && team === 0);
 const isHuman = u => isHumanTeam(u.team);
 
 // ---- 선택 창 (Promise): 사람 플레이어가 고르는 동안 게임이 기다린다 ----
@@ -171,7 +181,10 @@ async function startGame() {
   $('#log').innerHTML = '';
   $('#overlay').classList.add('hidden');
   buildDecks(); buildEventDeck();
-  DiceFx.enabled = true;
+  const cvc = SETUP.mode === 'cvc';
+  TEAM_NAME.splice(0, 2, cvc ? '컴퓨터 1 (파랑)' : '플레이어 1 (파랑)', cvc ? '컴퓨터 2 (빨강)' : '플레이어 2 (빨강)');
+  applySpeed();
+  $('#speed').classList.toggle('hidden', !cvc); $('#speed').value = SETUP.speed;
   log(`전투 시작! 맵 ${SETUP.radius + 1}칸(타일 ${board.tiles.size}개), 높이 블록 ${SETUP.blocks}개`, 'info');
   buildSvg();
   const my = G;
@@ -369,7 +382,7 @@ function nextTurn() {
   if (u.cnf > 0) { u.cnf--; if (u.cnf === 0) log(`${u.ko}의 혼란이 풀렸다.`, 'good'); }
   if (skip) { G.turn.skipped = true; G.turn.moveLeft = 0; G.turn.acted = true; UI.mode = 'idle'; }
   renderAll();
-  if (skip) { const id = G.turnId; setTimeout(() => G && G.turnId === id && endTurn(), 1000); return; }
+  if (skip) { const id = G.turnId; sleep(1000).then(() => G && G.turnId === id && endTurn()); return; }
   if (!isHuman(u)) runAI(u, G.turnId);
 }
 
@@ -499,7 +512,7 @@ function checkFaints() {
       const win = 1 - t;
       log(`${TEAM_NAME[win]} 승리!`, 'round');
       setTimeout(() => {
-        $('#overlayText').textContent = `${TEAM_NAME[win]} 승리!`; Sfx.play('victory');
+        $('#overlayText').textContent = `${TEAM_NAME[win]} 승리!` + (SETUP.mode === 'cvc' ? ` (${G.round}라운드 · 남은 포켓몬 ${alive(win).length}마리)` : ''); Sfx.play('victory');
         $('#overlay').classList.remove('hidden');
       }, 600);
       break;
@@ -1189,7 +1202,7 @@ function renderPanel() {
   }
   $('#sub').innerHTML = sub;
   $('#bCancel').disabled = !(human && ((UI.mode === 'aim' && UI.move != null) || (UI.mode === 'item' && UI.item)));
-  const hint = !human ? (G.over ? '게임 종료' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~4) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
+  const hint = !human ? (G.over ? '게임 종료' : SETUP.mode === 'cvc' ? '컴퓨터 대전 관전 중...' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~4) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
   $('#hint').textContent = hint;
   $('#bags').textContent = `[도구] ` + Object.keys(ITEMS).map(id => `${ITEMS[id].ko}×${G.bags[u.team][id]}`).join(' ') + ` · 팀 ${alive(u.team).length}/6마리`;
 }

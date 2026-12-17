@@ -119,7 +119,7 @@ const Cards = (() => {
   // ---- 획득 연출: 카드 뒷면이 뒤집히며 앞면이 나타난다 ----
   cd.reveal = function ({ html, title, sub, color, auto = 3000 }) {
     const el = $id('reveal');
-    if (!el) return Promise.resolve();
+    if (!el || (typeof simSpeed === 'function' && simSpeed() > 1)) return Promise.resolve();   // 배속 중에는 카드 연출 생략
     if (el._close) el._close(true);   // 이전 연출이 남아 있으면 먼저 끝낸다
     el.classList.remove('detail');
     return new Promise(resolve => {
@@ -223,6 +223,7 @@ const Cards = (() => {
   };
   // ---- 진화 연출: 화면 가운데에서 실루엣이 빛나며 번갈아 깜빡이다가 새 모습으로 바뀐다 ----
   cd.evolve = function (fromId, toId, { onFlash } = {}) {
+    if (typeof simSpeed === 'function' && simSpeed() > 1) { if (onFlash) onFlash(); return Promise.resolve(); }
     const real = (f, ms) => window.setTimeout(f, ms);
     const wait = ms => new Promise(r => real(r, ms));
     const F = DEX[fromId], T = DEX[toId], color = TYPE_COLOR[T.types[0]] || '#fde047';

@@ -60,8 +60,9 @@ const Scene = (() => {
   }  const part = s => document.querySelector('#expScene ' + s);
 
   // 풀숲 장면 시작: 탐험하는 포켓몬이 풀숲을 헤치고 걸어 들어온다
+  const skip = () => typeof simSpeed === 'function' && simSpeed() > 1;   // 배속 시뮬레이션 중에는 탐험 장면 생략
   sc.start = async function (u, who) {
-    const el = $id('expScene'); if (!el) return;
+    const el = $id('expScene'); if (!el || skip()) return;
     build();
     el.style.setProperty('--ts', sc.ts);
     part('.es-title').innerHTML = `🌿 ${u.ko}의 풀숲 탐험!<small>${who || ''}</small>`;
@@ -76,7 +77,7 @@ const Scene = (() => {
   };
   // 부스럭부스럭: 풀숲이 격하게 흔들리고 잎이 튄다
   sc.rustle = async function (ms = 900) {
-    if (!$id('expScene') || !built) return;
+    if (!$id('expScene') || !built || skip()) return;
     const bush = part('.es-bush'), img = part('.es-unit');
     bush.classList.add('rustle'); img.classList.remove('stand'); img.classList.add('peek');
     const al = part('.es-alert'); if (al) { al.classList.remove('on'); void al.offsetWidth; al.classList.add('on'); }
@@ -91,7 +92,7 @@ const Scene = (() => {
   };
   // 튀어나오기: spec = { kind: 'pokemon'|'tool'|'move', ... }
   sc.popOut = async function (spec) {
-    if (!$id('expScene') || !built) return;
+    if (!$id('expScene') || !built || skip()) return;
     const pop = part('.es-pop'); let html, color, label;
     if (spec.kind === 'pokemon') { html = `<img class="pk" src="images/artwork_m/${imgId(spec.dex)}.png" alt="">`; color = TYPE_COLOR[DEX[spec.dex].types[0]]; label = `야생의 ${DEX[spec.dex].ko}이(가) 튀어나왔다!`; }
     else if (spec.kind === 'tool') { color = TOOL_COLOR[spec.item]; html = `<div class="orb" style="--c:${color}">${TOOL_EMOJI[spec.item]}</div>`; label = `${ITEMS[spec.item].ko}을(를) 발견했다!`; }
@@ -106,7 +107,7 @@ const Scene = (() => {
   };
   // 결과가 없을 때 알리는 한 줄 (예: 조우 실패)
   sc.note = async function (text) {
-    if (!$id('expScene') || !built) return;
+    if (!$id('expScene') || !built || skip()) return;
     await sc.rustle(700);
     part('.es-pop').innerHTML = `<div class="it go note" style="--c:#94a3b8"><div class="cap">${text}</div></div>`;
     await wait(1500);
