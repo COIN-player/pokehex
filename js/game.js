@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-const spr = id => `images/sprite/${id}.png`;
+const spr = id => `images/sprite/${imgId(id)}.png`;
 
 // ====================== 설정 / 팀 구성 ======================
 // radius: 중심을 뺀 반경. 화면에는 "칸 수" = radius + 1 로 표시 (기본 15칸 = radius 14, 타일 631개)
@@ -32,7 +32,7 @@ function randomTeam(n = 6) {
 
 function moveOptions(dex, slot, current) {
   const ids = new Set(DEX[dex].learn);
-  startMoves(dex).forEach(m => m && ids.add(m));           // 기본 기술(속성 대표기)도 고를 수 있다
+  freeMoves(dex).concat(startMoves(dex)).forEach(m => m && ids.add(m));           // 기본 기술(속성 대표기)도 고를 수 있다
   if (current) ids.add(current);
   const list = [...ids].map(n => MOVES[n]).filter(m => m && slotAllows(slot, m));
   list.sort((a, b) => (a.cls === 'status') - (b.cls === 'status') || (b.power || 0) - (a.power || 0));
@@ -51,8 +51,8 @@ function renderSetup() {
       html += `<div class="mcard"><div class="mhead"><img src="${spr(d.id)}"><div><b>#${String(d.id).padStart(3, '0')} ${d.ko}</b>
         <div>${d.types.map(x => `<span class="tchip" style="background:${TYPE_COLOR[x]}">${TYPE_KO[x]}</span>`).join('')}</div></div>
         <div class="mbtn"><button data-act="change" data-t="${t}" data-i="${i}">교체</button><button data-act="del" data-t="${t}" data-i="${i}">제거</button></div></div>
-        <div class="stline">HP ${BG[d.id].hp} · 공격 ${sg(BG[d.id].attack)} · 방어 ${sg(BG[d.id].defense)} · 스피드 ${sg(BG[d.id].speed)} (이동 ${CFG.MOVE_POINTS + BG[d.id].speed})</div>`;
-      for (let s = 0; s < 6; s++) {
+        <div class="stline">HP ${hpOf(d.id)} · 공격 ${sg(BG[d.id].attack)} · 방어 ${sg(BG[d.id].defense)} · 스피드 ${sg(BG[d.id].speed)} (이동 ${CFG.MOVE_POINTS + BG[d.id].speed})</div>`;
+      for (let s = 0; s < SLOT_KIND.length; s++) {
         html += `<div class="slot"><span class="sl sl-${SLOT_KIND[s]}">${SLOT_LABEL[SLOT_KIND[s]]}</span>
           <select data-t="${t}" data-i="${i}" data-s="${s}">${moveOptions(m.dex, s, m.moves[s])}</select></div>`;
       }
@@ -128,7 +128,7 @@ function bindSetup() {
 
 // ====================== 게임 상태 ======================
 let G = null;
-const UI = { mode: 'idle', move: null, item: null, hover: null };
+const UI = { mode: 'idle', move: null, item: null, hover: null, walking: null };
 const HEX = 34, HSTEP = 13, SZ = 66;
 const hexCenter = t => [HEX * SQ3 * (t.q + t.r / 2), HEX * 1.5 * t.r];
 const isHumanTeam = team => SETUP.mode === 'hot' || team === 0;
@@ -187,7 +187,7 @@ async function startGame() {
       if (G !== my) return;
       const dex = EXP.starters[type];
       log(`${TEAM_NAME[team]}의 시작 포켓몬: ${DEX[dex].ko} (${TYPE_KO[type]})`, 'good');
-      const su = spawnUnit(team, dex, startMoves(dex), spots[team][0]);
+      const su = spawnUnit(team, dex, freeMoves(dex), spots[team][0]);
       await Cards.reveal({ html: Cards.pokemon(dex, { unit: su }), title: `${TEAM_NAME[team]}의 시작 포켓몬!`, sub: `${TYPE_KO[type]} 속성 — ${DEX[dex].ko}`, color: TEAM_COLOR[team], auto: 2200 });
       if (G !== my) return;
       renderBoard(); Cards.renderHand();
@@ -202,9 +202,9 @@ function spawnUnit(team, dex, moves6, tile) {
   const d = DEX[dex], st = makeStats(dex);
   const u = {
     id: G.units.length, team, dex, ko: d.ko, types: d.types, stats: st, hp: st.hp, q: tile.q, r: tile.r,
-    slots: moves6.map(id => (id ? { id, pp: MOVES[id].pp } : null)),  // 슬롯 6칸 (0,1 공격 / 2,3 변화 / 4,5 자유)
+    slots: SLOT_KIND.map((_, i) => (moves6[i] ? { id: moves6[i], pp: MOVES[moves6[i]].pp } : null)),  // 슬롯 4칸 (0,1 공격 / 2,3 변화)
     status: null, slpT: 0, cnf: 0, stages: {}, alive: true, ab: abilityOf(dex),
-    born: G.round || 0,   // 필드에 나온 라운드 (5라운드가 지나면 자동 진화)
+    born: G.round || 0,   // 필드에 나온 라운드 (3라운드가 지나면 자동 진화)
     starter: !G.units.some(x => x.team === team),   // 팀의 시작 포켓몬 (표시용. 탐험 권한은 explorerOf = 살아 있는 첫 포켓몬)
   };
   syncMoves(u);
@@ -276,7 +276,7 @@ const explorerOf = team => G.units.find(x => x.team === team && x.alive);
 const canExplore = u => explorerOf(u.team) === u;
 const unitAt = (q, r) => G.units.find(u => u.alive && u.q === q && u.r === r);
 
-const EVOLVE_ROUNDS = 5;   // 필드 위에 이 라운드 수 이상 있었던 포켓몬은 자동으로 진화한다
+const EVOLVE_ROUNDS = 3;   // 필드 위에 이 라운드 수 이상 있었던 포켓몬은 자동으로 진화한다
 const rollOrder = () => alive().map(u => [u, effSpeed(u) + Math.random() * 0.5]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
 function startRound() {
   const my = G;
@@ -295,7 +295,7 @@ function startRound() {
   });
 }
 
-// 자동 진화: 라운드가 시작될 때 필드에 5라운드 이상 있었던 포켓몬이 진화한다 (진화 후 다시 5라운드)
+// 자동 진화: 라운드가 시작될 때 필드에 3라운드 이상 있었던 포켓몬이 진화한다 (진화 후 다시 3라운드)
 async function autoEvolve() {
   const my = G;
   for (const u of G.units.slice()) {
@@ -303,9 +303,10 @@ async function autoEvolve() {
     if (!u.alive || G.round - u.born < EVOLVE_ROUNDS) continue;
     const opts = evolutionsOf(u.dex); if (!opts.length) continue;
     let to = opts[0];
-    if (opts.length > 1) {
+    if (u.dex === EEVEE) to = opts[rnd(0, opts.length - 1)];   // 이브이의 첫 진화는 무작위
+    else if (opts.length > 1) {
       if (isHumanTeam(u.team)) {
-        const i = await askChoice(`${u.ko}이(가) 진화한다! 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${BG[id].hp} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
+        const i = await askChoice(`${u.ko}이(가) 진화한다! 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${hpOf(id)} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
         to = opts[i];
       } else to = opts[rnd(0, opts.length - 1)];
     }
@@ -323,6 +324,14 @@ async function playEvolution(u, to) {
   u.born = G.round;
   Fx.evolve(u);
   await sleep(500);
+  if (G !== my || isMega(to)) return;
+  const had = SPECIAL.signature[from] || [];
+  for (const id of signatureOf(to, (SPECIAL.signature[to] || []).filter(m => !had.includes(m)))) {   // 진화하면서 생긴 전용기를 배운다
+    if (u.slots.some(s => s && s.id === id)) continue;
+    log(`${u.ko}이(가) 전용기 「${MOVES[id].ko}」을(를) 떠올렸다!`, 'good');
+    await learnMove(u, id);
+    if (G !== my) return;
+  }
 }
 
 // 탐험으로 얻은 새 포켓몬은 영입 시점에 살아 있던 상대 포켓몬이 모두 한 번씩 행동한 뒤에야 첫 턴을 얻는다.
@@ -342,6 +351,7 @@ function nextTurn() {
   G.units.forEach(w => { if (w.waitFor) w.waitFor.delete(u); });  // 이 유닛이 한 번 행동 → 대기 중인 새 포켓몬의 조건 하나 충족
   G.turnId++;
   abTurnStart(u);
+  if (isHuman(u)) { Sfx.play('turn'); Sfx.cry(u.dex, .15); }
   const mp = movePoints(u);
   G.turn = { unit: u, moveLeft: mp, moveMax: mp, acted: false, skipped: false, ended: false, id: G.turnId };
   UI.mode = 'move'; UI.move = null; UI.item = null;
@@ -380,7 +390,50 @@ function doMove(u, k) {
   const r = reach.get(k);
   if (!r || r.cost === 0) return false;
   const t = G.board.tiles.get(k);
+  const path = [];   // 지나가는 칸 (출발 칸 → 도착 칸)
+  for (let c = k; c; c = reach.all.get(c).prev) path.unshift(G.board.tiles.get(c));
   u.q = t.q; u.r = t.r; G.turn.moveLeft -= r.cost;
+  return walk(u, path);   // 걷는 모션이 끝나면 resolve
+}
+
+// 말 위치(규칙)는 이미 도착 칸이고, 화면에서만 한 칸씩 걸어간다. 걷는 동안은 조작을 막는다.
+async function walk(u, path) {
+  const follow = !isHuman(u) && Settings.get('view.followAI') && Settings.get('view.focus');   // 컴퓨터가 움직이면 화면이 따라간다
+  if (!DiceFx.enabled || DiceFx.fast || path.length < 2) { Sfx.play('move'); if (follow) centerOn(u); renderAll(); return true; }
+  const my = G, wasBusy = G.busy, STEP = 230;
+  const pt = t => { const [x, y] = hexCenter(t); return [x, y - t.h * HSTEP]; };
+  const hpR = u.hp / u.stats.hp, by = -SZ * 0.72;
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.setAttribute('class', 'walker'); g.style.pointerEvents = 'none';
+  g.innerHTML = `<ellipse cx="0" cy="6" rx="22" ry="9" fill="${TEAM_COLOR[u.team]}" opacity=".55" stroke="${TEAM_COLOR[u.team]}" stroke-width="2"/>
+    <g class="body"><image href="${spr(u.dex)}" x="${-SZ / 2}" y="${by}" width="${SZ}" height="${SZ}" style="image-rendering:pixelated"/>
+    <rect x="-20" y="${by - 2}" width="40" height="6" rx="2" fill="#111" opacity=".8"/>
+    <rect x="-19" y="${by - 1}" width="${38 * hpR}" height="4" rx="1.5" fill="${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"/></g>`;
+  const body = g.querySelector('.body');
+  const place = ([x, y], hop) => { g.setAttribute('transform', `translate(${x} ${y})`); body.setAttribute('transform', `translate(0 ${-hop})`); };
+  G.busy = true; UI.walking = u;
+  place(pt(path[0]), 0); $('#gFloat').appendChild(g); renderAll();
+  if (follow) CAM.anim++;
+  try {
+    for (let i = 1; i < path.length && G === my; i++) {
+      const a = pt(path[i - 1]), b = pt(path[i]), height = 10 + Math.abs(path[i].h - path[i - 1].h) * 8;
+      Sfx.play('move');
+      await new Promise(done => {
+        const t0 = performance.now();
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / STEP);
+          const x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k;
+          place([x, y], Math.sin(Math.PI * k) * height);   // 칸마다 한 번 폴짝
+          if (follow && CAM.full) { CAM.cx += (x - CAM.cx) * .15; CAM.cy += (y - CAM.cy) * .15; applyCam(); }
+          if (k < 1 && G === my) setTimeout(step, 16); else done();
+        };
+        step();
+      });
+    }
+  } finally {
+    g.remove(); UI.walking = null;
+    if (G === my) { G.busy = wasBusy; renderAll(); }
+  }
   return true;
 }
 
@@ -446,7 +499,7 @@ function checkFaints() {
       const win = 1 - t;
       log(`${TEAM_NAME[win]} 승리!`, 'round');
       setTimeout(() => {
-        $('#overlayText').textContent = `${TEAM_NAME[win]} 승리!`;
+        $('#overlayText').textContent = `${TEAM_NAME[win]} 승리!`; Sfx.play('victory');
         $('#overlay').classList.remove('hidden');
       }, 600);
       break;
@@ -459,7 +512,7 @@ function hitTarget(user, t, mv) {
   if (user.team === t.team && user !== t && D === '텔레파시') { log(`${t.ko}은(는) 「텔레파시」로 아군의 공격을 피했다!`, 'good'); abShow(t, D); return; }
   if (abBlockByName(user, t, mv)) { abShow(t, D); return; }
   if (abAbsorb(user, t, mv, mt)) return;
-  if (!chance(hitChance(user, t, mv) * 100, '명중')) { log(`${t.ko}에게는 맞지 않았다!`); float(t, 'MISS', 'st'); return; }
+  if (!chance(hitChance(user, t, mv) * 100, '명중')) { log(`${t.ko}에게는 맞지 않았다!`); float(t, 'MISS', 'st'); Sfx.play('miss'); return; }
   if (mv.cls !== 'status') {
     let total = 0, eff = typeMult(mt, t.types), crits = 0, n = 1;
     const dice = [];
@@ -550,9 +603,11 @@ async function resolveMove(user, idx, aim) {
   const ks0 = new Set(tiles.map(t => key(t.q, t.r)));
   let targets0 = mv.shape === 'self' ? [] : G.units.filter(x => x.alive && x !== user && ks0.has(key(x.q, x.r)));
   if (mv.cls === 'status' || !G.ff) targets0 = targets0.filter(x => x.team !== user.team);
-  await Fx.cast(user, mv, tiles, targets0);   // 기술 이펙트가 끝난 뒤에 결과(피해·효과)를 적용한다
-  if (G !== my || G.over) return;
-  G.busy = false;
+  // 기술 연출(배틀 화면 또는 맵 이펙트)이 끝난 뒤에 결과(피해·효과)를 적용한다
+  const battle = Settings.get('view.battle') && DiceFx.enabled && !DiceFx.fast;
+  if (battle) await Battle.play(user, mv, targets0);
+  else await Fx.cast(user, mv, tiles, targets0);
+  if (G !== my || G.over) return Battle.close();
   flash(tiles, mv.type);
   if (mv.shape === 'self') {
     if (f.heal) heal(user, Math.floor(user.stats.hp * f.heal / 100));
@@ -563,11 +618,24 @@ async function resolveMove(user, idx, aim) {
     let targets = G.units.filter(x => x.alive && x !== user && ks.has(key(x.q, x.r)));
     if (mv.cls === 'status' || !G.ff) targets = targets.filter(x => x.team !== user.team);
     if (!targets.length) log('…하지만 아무도 맞지 않았다!');
-    targets.forEach(t => hitTarget(user, t, mv));
+    // 명중 주사위를 직접 굴리는 설정이면 대상마다 주사위를 누른 뒤 판정한다 (끝날 때까지 다른 조작 금지)
+    const manualHit = isHumanTeam(user.team) && DiceFx.enabled && !DiceFx.fast && !Settings.get('dice.hit');
+    for (const t of targets) {
+      if (manualHit) {
+        const v = rnd20(), need = Math.round(hitChance(user, t, mv) * 100 / 5);
+        DiceFx.manual = true; await DiceFx.hitRoll(v, need, `${user.ko} → ${t.ko}`);
+        if (G !== my) return Battle.close();
+        Dice.forced = v;
+      }
+      hitTarget(user, t, mv); Dice.forced = null;
+    }
+    G.busy = false;
     if (f.selfDestruct) { user.hp = 0; }
   }
   checkFaints();
   abAfterAction(user, mv);
+  if (battle) { await Battle.finish(); if (G !== my) return; }
+  G.busy = false;
   finishAction();
 }
 function finishAction() {
@@ -580,15 +648,20 @@ function finishAction() {
 const buffRoom = (t, st) => ({ atk: effAttack, def: effDefense, spe: effSpeed }[st])(t) < 3;
 const itemUsable = (itemId, t) => {
   const it = ITEMS[itemId];
-  return it.heal ? t.hp < t.stats.hp : it.cure ? !!(t.status || t.cnf) : it.evolve ? evolutionsOf(t.dex).length > 0 : it.buff ? buffRoom(t, it.buff[0]) : false;
+  return it.heal ? t.hp < t.stats.hp : it.cure ? !!(t.status || t.cnf) : it.evolve ? stoneTargets(t.dex).length > 0 : it.buff ? buffRoom(t, it.buff[0]) : false;
 };
 const itemTargets = u => alive(u.team).filter(a => hexDist(a, u) <= CFG.ITEM_RANGE);
 
 function evolveUnit(u, to) {
-  const from = u.ko, st = makeStats(to), d = DEX[to];
+  const from = u.ko, st = makeStats(to), d = DEX[to], changing = isEeveelution(u.dex);
+  if (u.eevee) {   // 형태를 바꾼 이브이: 그 형태의 원래 HP 에 바꾼 횟수만큼 50 을 더하고, 쌓인 능력 등급을 더한다
+    st.hp = eeveeHp(to, u.eevee.changes);
+    for (const k in u.eevee.bonus) st[k] = Math.min(3, st[k] + u.eevee.bonus[k]);
+  }
   const gain = Math.max(0, st.hp - u.stats.hp);
   u.dex = to; u.ko = d.ko; u.types = d.types; u.stats = st; u.ab = abilityOf(to); u.statBackup = null; u.hp = Math.min(st.hp, u.hp + gain);
-  log(`${from}은(는) ${d.ko}(으)로 진화했다!`, 'good'); float(u, '진화!', 'good');
+  const word = isMega(to) ? '메가진화' : changing ? '변화' : '진화';
+  log(`${from}은(는) ${d.ko}(으)로 ${word}했다!`, 'good'); float(u, word + '!', 'good');
   flash([G.board.tiles.get(key(u.q, u.r))], 'psychic');
 }
 
@@ -600,14 +673,22 @@ async function useItem(user, itemId, target) {
   try {
     let to = null;
     if (it.evolve) {
-      const opts = evolutionsOf(target.dex);
+      const opts = stoneTargets(target.dex);
       to = opts[0];
       if (opts.length > 1) {
         if (isHumanTeam(user.team)) {
-          const i = await askChoice(`${target.ko}의 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${BG[id].hp} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
+          const i = await askChoice(`${target.ko}의 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${isEeveelution(target.dex) ? eeveeHp(id, (target.eevee ? target.eevee.changes : 0) + 1) : hpOf(id)} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
           to = opts[i];
         } else to = opts[rnd(0, opts.length - 1)];
       }
+    }
+    if (it.evolve && isEeveelution(target.dex)) {   // 형태 변경 보너스
+      const next = makeStats(to), have = target.eevee ? target.eevee.bonus : {};
+      const room = ['atk', 'def', 'spe'].filter(k => next[k] + (have[k] || 0) < 3);
+      const bonus = { ...have }, up = room.length ? room[rnd(0, room.length - 1)] : null;
+      if (up) bonus[up] = (bonus[up] || 0) + 1;
+      target.eevee = { bonus, changes: (target.eevee ? target.eevee.changes : 0) + 1 };
+      log(`${target.ko}의 형태 변경 보너스: HP +50${up ? ` · ${STAT_KO[up]} +1` : ''}`, 'good');
     }
     G.bags[user.team][itemId]--;
     log(`${TEAM_NAME[user.team].split(' ')[0]}: ${target.ko}에게 ${it.ko} 사용!`, 'move');
@@ -627,34 +708,42 @@ async function useItem(user, itemId, target) {
 }
 
 // ====================== 탐험 ======================
-// 탐험은 공격과 같은 '턴당 1회 행동'이다. d6(+ + − − 0 0): + 기술 얻기 / − 도구 얻기 / 0 포켓몬 얻기
-async function explore(u) {
+// 탐험은 공격과 같은 '턴당 1회 행동'이며 두 가지 중 하나를 고른다.
+//  · 포켓몬 탐험(mode='pokemon'): 탐험 권한 포켓몬은 조우 판정 d6, 나머지는 특수 이벤트 카드
+//  · 도구 얻기(mode='tool'): 도구 주사위 d6
+//  · 기술 얻기(mode='move'): 속성 주사위 d20 → 그 속성의 기술 카드
+// 새 포켓몬을 더 데려올 수 있는가 (쓰러진 포켓몬 포함 6마리 미만 + 카드 덱에 남아 있음)
+const canFindPokemon = team => G.units.filter(x => x.team === team).length < 6 && TYPE_DIE.some(pokemonLeft);
+
+async function explore(u, mode = 'tool') {
   if (G.busy || G.turn.acted || G.over) return;
+  const main = canExplore(u);
+  if (mode === 'pokemon' && main && !canFindPokemon(u.team)) return log('새 포켓몬을 더 데려올 수 없다.');
   G.busy = true; G.turn.acted = true; UI.mode = 'idle'; renderAll();
   const my = G;
   try {
-    const main = canExplore(u), KO = main ? EXPLORE_KO : EXPLORE_KO_SUB;   // 탐험 권한이 없으면 포켓몬 얻기 대신 이벤트 카드
-    let face = rollD6Face(), kind = EXPLORE_MAP[face];
     await Scene.start(u, TEAM_NAME[u.team] + ' · 주사위를 굴려 보자!');
-    DiceFx.manual = isHumanTeam(u.team); await DiceFx.explore(face, `[${face}] → ${KO[kind]}`, TEAM_NAME[u.team]);
-    if (ab(u) === '발광') {   // 탐험 d6를 한 번 다시 굴릴 수 있다
-      const redo = isHumanTeam(u.team) ? (await askChoice(`[${KO[kind]}] 「발광」으로 탐험 주사위를 다시 굴릴까요?`, [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : kind === 'tool';
-      if (redo) { abShow(u, '발광'); log(`${u.ko}의 「발광」! 탐험 주사위를 다시 굴린다.`, 'good'); face = rollD6Face(); kind = EXPLORE_MAP[face]; DiceFx.manual = isHumanTeam(u.team); await DiceFx.explore(face, `[${face}] → ${KO[kind]}`, TEAM_NAME[u.team]); }
+    if (mode === 'pokemon') {
+      await Scene.rustle(1000);
+      log(`🧭 ${u.ko}의 ${main ? '포켓몬' : '이벤트'} 탐험!`, 'move');
+      await (main ? explorePokemon(u) : exploreEvent(u));
+    } else {
+      await Scene.rustle(1000);
+      log(`🧭 ${u.ko}의 ${mode === 'tool' ? '도구' : '기술'} 얻기 탐험!`, 'move');
+      await (mode === 'tool' ? exploreTool(u) : exploreMove(u));
     }
-    await Scene.rustle(1000);
-    log(`🧭 ${u.ko}의 탐험! 🎲 d6 [${face}] → ${KO[kind]}`, 'move');
-    if (kind === 'tool') await exploreTool(u);
-    else if (kind === 'move') await exploreMove(u);
-    else await (main ? explorePokemon(u) : exploreEvent(u));
   } finally {
     await Scene.end();
     if (G === my) { G.busy = false; UI.mode = G.turn.moveLeft > 0 ? 'move' : 'idle'; renderAll(); }
   }
 }
-
 async function exploreTool(u) {
   let d6 = rnd(1, 6), item = TOOL_D6[d6 - 1];
   DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]);
+  if (ab(u) === '발광') {   // 탐험 d6를 한 번 다시 굴릴 수 있다
+    const redo = isHumanTeam(u.team) ? (await askChoice(`[${ITEMS[item].ko}] 「발광」으로 도구 주사위를 다시 굴릴까요?`, [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : item === 'full-heal';
+    if (redo) { abShow(u, '발광'); d6 = rnd(1, 6); item = TOOL_D6[d6 - 1]; DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]); }
+  }
   if (ab(u) === '픽업') {   // 한 번 더 굴려 둘 중 하나를 고른다
     const d2 = rnd(1, 6), item2 = TOOL_D6[d2 - 1];
     DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d2, ITEMS[item2].ko, TEAM_NAME[u.team] + ' (픽업)');
@@ -695,16 +784,16 @@ async function learnMove(u, id) {
     const i = await askChoice(`${u.ko}: 새 기술 카드 — 교체할 슬롯을 고르세요`, opts, { col: true, sub: `${moveSummary(mv)}\n${fxText(mv)}` });
     slot = i >= u.slots.length ? -1 : i;
   } else {
-    let best = 0;
+    let best = SIG_MOVES.has(id) ? -Infinity : 0;   // 전용기는 그 종류에서 가장 약한 기술과 바꿔서라도 배운다
     u.slots.forEach((s, i) => {
       if (!slotAllows(i, mv)) return;
       const gain = value(mv) - (s ? value(MOVES[s.id]) : -1);
       if (gain > best) { best = gain; slot = i; }
     });
   }
-  if (slot < 0) { G.mdiscard[mv.type].push(id); return log(`${u.ko}은(는) ${mv.ko}을(를) 배우지 않았다.`); }
+  if (slot < 0) { if (!SIG_MOVES.has(id)) G.mdiscard[mv.type].push(id); return log(`${u.ko}은(는) ${mv.ko}을(를) 배우지 않았다.`); }
   const old = u.slots[slot];
-  if (old) G.mdiscard[MOVES[old.id].type].push(old.id);
+  if (old && !SIG_MOVES.has(old.id)) G.mdiscard[MOVES[old.id].type].push(old.id);
   u.slots[slot] = { id, pp: mv.pp }; syncMoves(u);
   log(`${u.ko}은(는) ${mv.ko}을(를) ${old ? MOVES[old.id].ko + ' 대신 ' : ''}배웠다! [${SLOT_LABEL[SLOT_KIND[slot]]} 슬롯]`, 'good');
   float(u, '기술 습득', 'good');
@@ -725,8 +814,13 @@ async function explorePokemon(u) {
   const valid = new Set(TYPE_DIE.filter(pokemonLeft));
   if (!valid.size) return log('더 이상 만날 포켓몬이 없다.');
   // 포켓몬이 걸려도 d6을 한 번 더 굴려 (6 − 보유 수) 이하가 나와야 만난다: 확률 (6 − 보유 수) / 6
-  const need = 6 - owned, d6 = rnd(1, 6), got = d6 <= need;
+  const need = 6 - owned;
+  let d6 = rnd(1, 6), got = d6 <= need;
   DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]);
+  if (!got && ab(u) === '발광') {   // 탐험 d6를 한 번 다시 굴릴 수 있다
+    const redo = isHumanTeam(u.team) ? (await askChoice('「발광」으로 조우 주사위를 다시 굴릴까요?', [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : true;
+    if (redo) { abShow(u, '발광'); d6 = rnd(1, 6); got = d6 <= need; DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]); }
+  }
   log(`🎲 조우 판정 d6=${d6} (쓰러진 포켓몬 포함 보유 ${owned}마리 → ${need} 이하, ${Math.round(need / 6 * 100)}%) → ${got ? '성공!' : '실패…'}`, got ? 'good' : 'info');
   if (!got) { await Scene.note('앗… 인기척에 놀라 도망쳐 버렸다!'); return; }
   const type = await rollTypeD20(u.team, valid, u);
@@ -734,7 +828,7 @@ async function explorePokemon(u) {
   if (!tile) return log('주변에 포켓몬이 설 자리가 없다.');
   const id = drawPokemon(type);
   if (!id) return log('그 속성의 포켓몬 카드가 더 없다.');
-  const nu = spawnUnit(u.team, id, startMoves(id), tile);
+  const nu = spawnUnit(u.team, id, freeMoves(id), tile);
   nu.waitFor = new Set(alive().filter(x => x.team !== u.team));  // 상대가 모두 한 번씩 행동할 때까지 대기
   G.order.push(nu);  // 이번 라운드의 마지막 순서로 합류
   log(`🃏 포켓몬 카드: ${nu.ko}이(가) 동료가 되었다! (${TYPE_KO[type]})`, 'good');
@@ -788,12 +882,13 @@ function buildSvg() {
   CAM.fitW = Math.max(CAM.full.w, CAM.full.h * cw / ch);
   CAM.scale = Math.max(1, CAM.fitW / 1100);  // 큰 맵은 처음부터 확대해서 시작 (휠: 줌, 드래그: 이동)
   CAM.cx = CAM.full.x + CAM.full.w / 2; CAM.cy = CAM.full.y + CAM.full.h / 2;
+  CAM.userW = 0; CAM.anim++; MINI.board = null;
   applyCam();
   $('#gFloat').innerHTML = '';
 }
 
 // ---- 카메라 (큰 맵용 확대/이동) ----
-const CAM = { full: null, fitW: 1, scale: 1, cx: 0, cy: 0, dragged: false };
+const CAM = { full: null, fitW: 1, scale: 1, cx: 0, cy: 0, dragged: false, anim: 0, userW: 0 };
 function camSize() {
   const svg = $('#svg'), cw = svg.clientWidth || 800, ch = svg.clientHeight || 600;
   const w = CAM.fitW / CAM.scale;
@@ -804,11 +899,72 @@ function applyCam() {
   CAM.cx = Math.max(f.x, Math.min(f.x + f.w, CAM.cx));
   CAM.cy = Math.max(f.y, Math.min(f.y + f.h, CAM.cy));
   $('#svg').setAttribute('viewBox', `${CAM.cx - w / 2} ${CAM.cy - h / 2} ${w} ${h}`);
+  drawMini();
 }
+// 턴이 시작되면 그 포켓몬에게 화면을 맞춘다: 적당히 확대하고 부드럽게 이동.
+// (휠/핀치로 확대 배율을 바꿨다면 그 배율을 계속 사용)
 function centerOn(u) {
-  if (!CAM.full || CAM.scale <= 1.001) return;
-  const t = G.board.tiles.get(key(u.q, u.r)), [x, y] = hexCenter(t);
-  CAM.cx = x; CAM.cy = y - t.h * HSTEP; applyCam();
+  if (!CAM.full || !Settings.get('view.focus')) return;
+  const t = G.board.tiles.get(key(u.q, u.r)), [x, y] = hexCenter(t), { cw } = camSize();
+  const want = CAM.userW || (cw < 500 ? 480 : 760);   // 화면에 보일 맵의 가로 길이
+  const to = { cx: x, cy: y - t.h * HSTEP, scale: Math.max(1, Math.min(6, CAM.fitW / want)) };
+  const from = { cx: CAM.cx, cy: CAM.cy, scale: CAM.scale };
+  const id = ++CAM.anim, t0 = performance.now(), DUR = 420;
+  const set = k => { const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; for (const p of ['cx', 'cy', 'scale']) CAM[p] = from[p] + (to[p] - from[p]) * e; applyCam(); };
+  const step = now => { if (id !== CAM.anim) return; const k = Math.min(1, (now - t0) / DUR); set(k); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+  setTimeout(() => { if (id === CAM.anim) { CAM.anim++; set(1); } }, DUR + 120);   // 화면이 가려져 애니메이션이 멈춰도 마지막 위치는 맞춘다
+}
+
+// ---- 미니맵: 지형, 모든 포켓몬의 위치, 지금 보고 있는 범위. 누르거나 끌면 그곳으로 이동 ----
+const MINI = { el: null, cv: null, board: null, base: null, k: 1, off: false };
+function miniSetup() {
+  if (MINI.el) return;
+  const el = document.createElement('div'); el.id = 'minimap';
+  el.innerHTML = '<button type="button" title="미니맵 접기/펴기">🗺️ −</button><canvas></canvas>';
+  $('.boardwrap').appendChild(el);
+  MINI.el = el; MINI.cv = el.querySelector('canvas');
+  el.querySelector('button').onclick = () => { MINI.off = !MINI.off; el.classList.toggle('off', MINI.off); el.querySelector('button').textContent = MINI.off ? '🗺️ +' : '🗺️ −'; drawMini(); };
+  let down = false;
+  const go = e => {
+    const r = MINI.cv.getBoundingClientRect(), f = CAM.full; if (!f || !r.width) return;
+    CAM.anim++; CAM.cx = f.x + (e.clientX - r.left) / r.width * f.w; CAM.cy = f.y + (e.clientY - r.top) / r.height * f.h; applyCam();
+  };
+  MINI.cv.addEventListener('pointerdown', e => { down = true; try { MINI.cv.setPointerCapture(e.pointerId); } catch (_) {} go(e); e.preventDefault(); });
+  MINI.cv.addEventListener('pointermove', e => { if (down) go(e); });
+  ['pointerup', 'pointercancel'].forEach(n => MINI.cv.addEventListener(n, () => { down = false; }));
+}
+function drawMini() {
+  if (!G || !G.board || !CAM.full) return;
+  miniSetup(); MINI.el.style.display = Settings.get('view.minimap') ? '' : 'none';
+  if (MINI.off || !Settings.get('view.minimap')) return;
+  const f = CAM.full, small = window.innerWidth <= 820, dpr = window.devicePixelRatio || 1;
+  let cssW = small ? 124 : 210, cssH = cssW * f.h / f.w;
+  const maxH = small ? 104 : 190; if (cssH > maxH) { cssW *= maxH / cssH; cssH = maxH; }
+  const W = Math.round(cssW * dpr), H = Math.round(cssH * dpr), cv = MINI.cv;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px'; MINI.board = null; }
+  const k = W / f.w, px = x => (x - f.x) * k, py = y => (y - f.y) * k;
+  const at = t => { const [x, y] = hexCenter(t); return [px(x), py(y - t.h * HSTEP)]; };
+  const hex = (c, x, y, rad) => { c.beginPath(); corners(x, y, rad).forEach(([a, b], i) => (i ? c.lineTo(a, b) : c.moveTo(a, b))); c.closePath(); c.fill(); };
+  if (MINI.board !== G.board) {   // 지형은 한 번만 그려 둔다
+    MINI.board = G.board; MINI.base = document.createElement('canvas'); MINI.base.width = W; MINI.base.height = H;
+    const c = MINI.base.getContext('2d');
+    for (const t of [...G.board.tiles.values()].sort((a, b) => a.r - b.r)) {
+      const [x, y] = at(t); c.fillStyle = t.obs === 'tree' ? '#1f5a2b' : t.obs === 'rock' ? '#4b4640' : TOP[t.h]; hex(c, x, y, HEX * k * 1.08);
+    }
+  }
+  const c = cv.getContext('2d'); c.clearRect(0, 0, W, H); c.drawImage(MINI.base, 0, 0);
+  const act = G.turn && G.turn.unit, R = Math.max(3.2 * dpr, HEX * k * 0.95);
+  for (const u of G.units) {
+    if (!u.alive) continue;
+    const t = G.board.tiles.get(key(u.q, u.r)); if (!t) continue;
+    const [x, y] = at(t), foe = act && u.team !== act.team, rr = foe ? R * 1.15 : R;
+    c.beginPath(); c.arc(x, y, rr, 0, Math.PI * 2); c.fillStyle = TEAM_COLOR[u.team]; c.fill();
+    c.lineWidth = 1.4 * dpr; c.strokeStyle = foe ? '#fff' : '#111'; c.stroke();
+    if (u === act) { c.beginPath(); c.arc(x, y, rr + 3 * dpr, 0, Math.PI * 2); c.lineWidth = 2 * dpr; c.strokeStyle = '#fde047'; c.stroke(); }
+  }
+  const { w, h } = camSize();
+  c.lineWidth = 1.5 * dpr; c.strokeStyle = '#fff'; c.strokeRect(px(CAM.cx - w / 2), py(CAM.cy - h / 2), w * k, h * k);
 }
 function bindCamera() {
   const svg = $('#svg');
@@ -819,7 +975,7 @@ function bindCamera() {
     if (!drag || !(e.buttons & 1) || !CAM.full) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-    drag.moved = true; CAM.dragged = true;
+    drag.moved = true; CAM.dragged = true; CAM.anim++;
     const { w, cw } = camSize(), k = w / cw;
     CAM.cx -= dx * k; CAM.cy -= dy * k; drag.x = e.clientX; drag.y = e.clientY; applyCam();
   });
@@ -828,6 +984,7 @@ function bindCamera() {
     const a = camSize(), wx = CAM.cx - a.w / 2 + mx * a.w, wy = CAM.cy - a.h / 2 + my * a.h;
     CAM.scale = Math.max(1, Math.min(6, CAM.scale * factor));
     const b = camSize();
+    CAM.anim++; CAM.userW = b.w;
     CAM.cx = wx - mx * b.w + b.w / 2; CAM.cy = wy - my * b.h + b.h / 2; applyCam();
   };
   svg.addEventListener('wheel', e => {
@@ -853,7 +1010,7 @@ function bindCamera() {
     if (tp.pinch || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - tp.x, dy = e.touches[0].clientY - tp.y;
     if (!tp.moved && Math.hypot(dx, dy) < 8) return;
-    tp.moved = true; CAM.dragged = true;
+    tp.moved = true; CAM.dragged = true; CAM.anim++;
     const { w, cw } = camSize(), k = w / cw;
     CAM.cx -= dx * k; CAM.cy -= dy * k; tp.x = e.touches[0].clientX; tp.y = e.touches[0].clientY; applyCam();
   }, { passive: false });
@@ -886,7 +1043,7 @@ function renderBoard() {
     if (t.h) s += `<text class="hnum" x="${cx}" y="${cy + 4}">${t.h}</text>`;
     s += `<polygon class="hl" id="hl_${t.q}_${t.r}" data-k="${k}" points="${pts}"/>`;
     const u = unitAt(t.q, t.r);
-    if (u) {
+    if (u && u !== UI.walking) {
       const isAct = act === u;
       const by = cy - SZ * 0.72, hpR = u.hp / u.stats.hp;
       s += `<g class="unit ${isAct ? 'act' : ''}" data-k="${k}">
@@ -902,6 +1059,7 @@ function renderBoard() {
   }
   $('#gBoard').innerHTML = s;
   paintOverlay();
+  drawMini();
 }
 
 function curMove() {
@@ -1006,9 +1164,12 @@ function renderPanel() {
   $('#active').innerHTML = unitCard(u, true) +
     `<div class="mpline">이동력 <b>${t.moveLeft}</b>/${t.moveMax} · 행동 <b>${t.acted ? '사용함' : '가능'}</b></div>`;
   const dis = !human || G.busy;
-  const bm = $('#bMove'), ba = $('#bAtk'), bx = $('#bExplore'), bi = $('#bItem'), be = $('#bEnd');
+  const bm = $('#bMove'), ba = $('#bAtk'), bi = $('#bItem'), be = $('#bEnd');
   const bagTotal = Object.values(G.bags[u.team]).reduce((a, b) => a + b, 0);
-  bm.disabled = dis || t.moveLeft <= 0; ba.disabled = dis || t.acted; bx.disabled = dis || t.acted; const ce = canExplore(u); bx.textContent = '탐험'; bx.title = ce ? '' : '탐험 권한이 없는 포켓몬: 포켓몬 대신 특수 이벤트 카드를 얻습니다';
+  bm.disabled = dis || t.moveLeft <= 0; ba.disabled = dis || t.acted;
+  const ce = canExplore(u), bp = $('#bExploreP'), bxt = $('#bExploreT'), bxm = $('#bExploreM');
+  bp.textContent = ce ? '포켓몬 탐험' : '이벤트 탐험'; bp.title = ce ? (canFindPokemon(u.team) ? '' : '더 데려올 수 있는 포켓몬이 없습니다') : '탐험 권한이 없는 포켓몬: 특수 이벤트 카드를 얻습니다';
+  bp.disabled = dis || t.acted || (ce && !canFindPokemon(u.team)); bxt.disabled = bxm.disabled = dis || t.acted;
   bi.disabled = dis || bagTotal <= 0; be.disabled = dis;
   [bm, ba, bi].forEach(b => b.classList.remove('on'));
   if (UI.mode === 'move') bm.classList.add('on'); if (UI.mode === 'aim') ba.classList.add('on'); if (UI.mode === 'item') bi.classList.add('on');
@@ -1028,7 +1189,7 @@ function renderPanel() {
   }
   $('#sub').innerHTML = sub;
   $('#bCancel').disabled = !(human && ((UI.mode === 'aim' && UI.move != null) || (UI.mode === 'item' && UI.item)));
-  const hint = !human ? (G.over ? '게임 종료' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~6) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
+  const hint = !human ? (G.over ? '게임 종료' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~4) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
   $('#hint').textContent = hint;
   $('#bags').textContent = `[도구] ` + Object.keys(ITEMS).map(id => `${ITEMS[id].ko}×${G.bags[u.team][id]}`).join(' ') + ` · 팀 ${alive(u.team).length}/6마리`;
 }
@@ -1042,17 +1203,18 @@ function guideSteps() {
   if (!mine) can.push('지금은 상대 턴입니다. 끝날 때까지 화면을 살펴보세요');
   else {
     if (t.moveLeft > 0) can.push(`이동 가능 (이동력 ${t.moveLeft})`);
-    if (!t.acted) can.push('공격 또는 탐험 1회 가능');
+    if (!t.acted) can.push('공격 · 포켓몬(이벤트) 탐험 · 도구 얻기 · 기술 얻기 중 1회 가능');
     if (Object.values(G.bags[u.team]).some(n => n > 0)) can.push('도구 사용 가능 (행동 소모 없음)');
     can.push('끝나면 「턴 종료」');
   }
   const touch = !!UI.touch || matchMedia('(pointer: coarse)').matches;
   return [
-    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '이동 / 공격 / 탐험 / 도구 / 턴 종료 / 취소 버튼으로 진행합니다' },
+    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '이동 / 공격 / 포켓몬 탐험(새 동료, 권한이 없으면 이벤트 카드) / 도구 얻기 / 기술 얻기 / 도구 사용 / 턴 종료 / 취소' },
     { sel: '#order', ico: '🔢', title: '행동 순서', see: '이번 라운드에 행동할 포켓몬 순서 (노랑 테두리 = 지금 차례)', do: touch ? '아이콘을 탭하면 포켓몬 상세' : '아이콘을 클릭하면 포켓몬 상세' },
     { sel: '#active', ico: '🐾', title: '지금 차례인 포켓몬', see: '타입 · HP · 특성 · 공격 / 방어 / 스피드 · 남은 이동력과 행동', do: '카드를 누르면 상세 데이터' },
     { sel: '#svg', ico: '🗺️', title: '맵', see: '지형 색 = 높이 (0~4) · 🌲나무·바위는 이동·공격이 막힘 · 머리 위 HP 바', do: touch ? '한 손가락으로 끌어 이동 · 두 손가락으로 확대/축소 · 파란 칸 탭 = 이동' : '드래그로 이동 · 휠로 확대/축소 · 파란 칸 클릭 = 이동' },
-    { sel: '#sub', ico: '⚔️', title: '기술 목록', see: '기술 이름 · 위력 · 남은 PP (번호 = 키보드 1~6)', do: touch ? '탭 = 선택 · 꾹 누르기 = 기술 상세' : '클릭 = 선택 · 꾹 누르기/우클릭 = 기술 상세' },
+    { sel: '#minimap', ico: '📍', title: '미니맵', see: '전체 지형과 모든 포켓몬 위치 (흰 테두리 = 적, 노란 고리 = 지금 차례, 흰 네모 = 보고 있는 범위)', do: touch ? '탭하거나 끌면 그곳으로 화면 이동' : '클릭하거나 끌면 그곳으로 화면 이동' },
+    { sel: '#sub', ico: '⚔️', title: '기술 목록', see: '기술 이름 · 위력 · 남은 PP (번호 = 키보드 1~4)', do: touch ? '탭 = 선택 · 꾹 누르기 = 기술 상세' : '클릭 = 선택 · 꾹 누르기/우클릭 = 기술 상세' },
     { sel: '#svg', ico: '🎯', title: '공격 조준', see: '붉게 빛나는 적 = 맞힐 수 있는 상대 · 머리 위 예상 피해와 명중률', do: touch ? '적을 탭(미리보기) → 같은 칸을 한 번 더 탭하면 공격' : '적을 클릭하면 바로 공격 (Esc = 취소)' },
     { sel: '#hand', ico: '🃏', title: '우리 팀 카드', see: '양 팀 포켓몬의 HP · 쓰러진 포켓몬은 흐리게', do: '카드를 누르면 포켓몬 상세' },
   ];
@@ -1132,10 +1294,12 @@ function bindGame() {
   });
   bindMoveLongPress();
   $('#bGuide').onclick = openGuide;
+  Settings.set('view.miniOpacity', Settings.get('view.miniOpacity'));
   $('#bMove').onclick = () => { UI.mode = 'move'; UI.move = null; renderAll(); };
   $('#bAtk').onclick = () => { UI.mode = 'aim'; UI.move = null; renderAll(); };
   $('#bItem').onclick = () => { UI.mode = 'item'; UI.item = null; UI.move = null; renderAll(); };
-  $('#bExplore').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit); };
+  $('#bExploreP').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, 'pokemon'); };
+  for (const [id, mode] of [['#bExploreT', 'tool'], ['#bExploreM', 'move']]) $(id).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, mode); };
   $('#bEnd').onclick = () => { if (!G.busy) endTurn(); };
   $('#bCancel').onclick = () => { UI.hover = null; cancelMode(); };
   $('#sub').addEventListener('click', e => {
@@ -1205,7 +1369,8 @@ function onHex(k) {
   if (!isHuman(u) || t.ended || G.busy) return;
   const tile = G.board.tiles.get(k);
   if (UI.mode === 'move') {
-    if (doMove(u, k)) { renderAll(); if (G.turn.moveLeft <= 0) UI.mode = 'idle', renderAll(); }
+    const walking = doMove(u, k), turn = G.turn;
+    if (walking) walking.then(() => { if (G.turn === turn && turn.moveLeft <= 0 && UI.mode === 'move') { UI.mode = 'idle'; renderAll(); } });
   } else if (UI.mode === 'aim' && UI.move != null && !t.acted) {
     const mv = curMove();
     if (!needsAim(mv)) { if (k === key(u.q, u.r)) resolveMove(u, UI.move, null); return; }

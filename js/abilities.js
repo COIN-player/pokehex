@@ -1,11 +1,12 @@
 // 특성(Ability) 규칙. 효과 문구는 data/abilities.js, 분류표는 docs/abilities.md 참고.
 // 각 포켓몬은 특성 1개를 가진다(숨겨진 특성이 아닌 첫 번째). 진화하면 진화 후 포켓몬의 특성으로 바뀐다.
 const ABIL = window.ABILITY || {};
+if (window.SPECIAL) for (const [k, rule] of Object.entries(SPECIAL.abilities)) if (!ABIL[k]) ABIL[k] = { c: 'B', rule };
 const abilityOf = dex => { const l = (DEX[dex] && DEX[dex].abilities) || []; const a = l.find(x => !x.hidden) || l[0]; return a ? a.ko : null; };
 const abText = name => (ABIL[name] ? ABIL[name].rule : '');
 
 // 상대의 '틀깨기'가 무시하는 방어형 특성
-const MOLD_IGNORE = new Set(['부유', '두꺼운지방', '복슬복슬', '멀티스케일', '얼음인분', '불가사의부적', '저수', '축전', '피뢰침', '초식', '전기엔진', '타오르는불꽃', '방진', '방탄', '방음', '펑크록', '탈', '일루전', '위험예지', '매직미러', '인분', '클리어바디', '괴력집게', '부풀린가슴', '미러아머']);
+const MOLD_IGNORE = new Set(['부유', '두꺼운지방', '복슬복슬', '멀티스케일', '얼음인분', '불가사의부적', '저수', '축전', '피뢰침', '초식', '전기엔진', '타오르는불꽃', '방진', '방탄', '방음', '펑크록', '탈', '일루전', '위험예지', '매직미러', '인분', '클리어바디', '괴력집게', '부풀린가슴', '미러아머', '필터', '파동의방호']);
 // 현재 유효한 특성 이름. by(공격자)가 틀깨기면 방어형 특성은 무시된다.
 function ab(u, by) {
   if (!u) return null;
@@ -54,6 +55,7 @@ function abMove(u) {
       const E = ab(e, u);
       if (E === '개미지옥' && !u.types.includes('flying') && A !== '부유') b -= 2;
       if (E === '자력' && u.types.includes('steel')) b -= 2;
+      if (E === '그림자밟기') b -= 2;
     }
   }
   return b;
@@ -74,7 +76,7 @@ function abHit(att, def, mv) {
 // ---------- 기술 속성 / 피해 보정 ----------
 function abMoveType(att, mv) {
   const A = ab(att);
-  if (mv.type === 'normal' && mv.cls !== 'status') { if (A === '프리즈스킨') return 'ice'; if (A === '페어리스킨') return 'fairy'; }
+  if (mv.type === 'normal' && mv.cls !== 'status') { if (A === '프리즈스킨') return 'ice'; if (A === '페어리스킨') return 'fairy'; if (A === '스카이스킨') return 'flying'; }
   return mv.type;
 }
 const CRISIS = { '심록': 'grass', '맹화': 'fire', '급류': 'water', '벌레의알림': 'bug' };
@@ -95,7 +97,11 @@ function abDamage(att, def, mv, mt, eff) {
     if (A === '예리함' && /베기|가르기|커터|칼날|자르기/.test(mv.ko)) mul *= 1.5;
     if (A === '우격다짐' && (f.ailment || (f.stats && f.statTarget !== 'self'))) mul *= 1.3;
     if (A === '이판사판' && f.recoil) mul *= 1.2;
-    if ((A === '프리즈스킨' || A === '페어리스킨') && mv.type === 'normal') mul *= 1.2;
+    if ((A === '프리즈스킨' || A === '페어리스킨' || A === '스카이스킨') && mv.type === 'normal') mul *= 1.2;
+    if ((A === '단단한발톱' || A === '관통드릴') && isContact(mv)) mul *= 1.3;
+    if (A === '보이지않는주먹' && isContact(mv)) mul *= 1.2;
+    if (A === '메가런처' && mv.ko.includes('파동')) mul *= 1.5;
+    if (A === '일렉트릭메이커' && mt === 'electric') mul *= 1.3;
     if (A === '모래의힘' && ['rock', 'ground', 'steel'].includes(mt)) mul *= 1.2;
     if (A === '촉촉보이스' && mt === 'water') mul *= 1.1;
     if (att.ffBoost && mt === 'fire') mul *= 1.5;
@@ -110,6 +116,8 @@ function abDamage(att, def, mv, mt, eff) {
   if (aura(att, mt)) mul *= 1.1;
   if (D) {
     if (D === '두꺼운지방' && (mt === 'fire' || mt === 'ice')) mul *= 0.5;
+    if (D === '필터' && eff > 1) mul *= 0.75;
+    if (D === '파동의방호') mul *= 0.8;
     if (D === '복슬복슬') { if (isContact(mv)) mul *= 0.5; if (mt === 'fire') mul *= 2; }
     if (D === '멀티스케일' && def.hp === def.stats.hp) mul *= 0.5;
     if (D === '얼음인분' && mv.cls === 'special') mul *= 0.5;

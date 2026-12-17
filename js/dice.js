@@ -30,7 +30,8 @@ const DiceFx = (() => {
   fx.big = async function (spec) {
     const box = $id('diceBig');
     if (!fx.enabled || !box) return;
-    const manual = !!fx.manual && !fx.fast; fx.manual = false;   // 사람 플레이어의 굴림: 주사위를 직접 클릭해야 굴러간다
+    const auto = !!spec.kind && typeof Settings !== 'undefined' && Settings.get('dice.' + spec.kind);
+    const manual = !!fx.manual && !fx.fast && !auto; fx.manual = false;   // 사람 플레이어의 굴림: 주사위를 직접 클릭해야 굴러간다
     box.innerHTML = `<div class="dtitle">${spec.title || ''}</div><img alt=""><div class="dres"></div>` + (manual ? '<div class="dprompt">🎲 주사위를 눌러서 굴리세요!</div>' : '');
     const img = box.querySelector('img'), res = box.querySelector('.dres');
     if (manual) {
@@ -44,7 +45,9 @@ const DiceFx = (() => {
       box.classList.remove('manual'); const pr = box.querySelector('.dprompt'); if (pr) pr.remove();
     }
     box.classList.add('show');
+    if (typeof Sfx !== 'undefined') Sfx.play('dice');
     await tumble(img, spec.set, spec.final, fx.fast ? 250 : 750);
+    if (typeof Sfx !== 'undefined') Sfx.play('land');
     res.textContent = spec.result || '';
     res.classList.add('show');
     await wait(fx.fast ? 250 : spec.hold || 750);
@@ -72,13 +75,14 @@ const DiceFx = (() => {
 
   // ---- 용도별 도우미 ----
   // 속성 주사위(d20). who: '플레이어 1 (파랑)' 같은 이름
-  fx.type = (d, who, resultText) => fx.big({ set: FACES.type, final: pad('type', d), title: `${who || ''} — 속성 주사위 (d20)`, result: resultText || `d20 = ${d}` });
+  fx.type = (d, who, resultText) => fx.big({ kind: 'type', set: FACES.type, final: pad('type', d), title: `${who || ''} — 속성 주사위 (d20)`, result: resultText || `d20 = ${d}` });
   // 탐험 d6 (+ + − − 0 0)
-  fx.explore = (face, resultText, who) => fx.big({ set: FACES.bonus, final: pad('d6', face === '+' ? 'plus' : face === '-' ? 'minus' : 'zero'), title: `${who || ''} — 탐험 주사위 (d6)`, result: resultText });
   // 포켓몬 조우 판정 d6: need 이하면 만난다 (확률 need/6)
-  fx.catch = (d6, need, ok, who) => fx.big({ set: FACES.d6, final: pad('d6', d6), title: `${who || ''} — 조우 판정 (d6 ≤ ${need})`, result: `d6 = ${d6} → ${ok ? '야생 포켓몬 조우!' : '놓쳤다…'}` });
+  fx.catch = (d6, need, ok, who) => fx.big({ kind: 'catch', set: FACES.d6, final: pad('d6', d6), title: `${who || ''} — 조우 판정 (d6 ≤ ${need})`, result: `d6 = ${d6} → ${ok ? '야생 포켓몬 조우!' : '놓쳤다…'}` });
   // 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
-  fx.tool = (d6, itemKo, who) => fx.big({ set: FACES.tool, final: pad('tool', d6), title: `${who || ''} — 도구 주사위 (d6)`, result: `d6 = ${d6} → ${itemKo}` });
+  fx.tool = (d6, itemKo, who) => fx.big({ kind: 'tool', set: FACES.tool, final: pad('tool', d6), title: `${who || ''} — 도구 주사위 (d6)`, result: `d6 = ${d6} → ${itemKo}` });
+  // 명중 주사위를 직접 굴릴 때 (설정에서 '명중 주사위' 자동 굴리기를 끈 경우)
+  fx.hitRoll = (v, need, who) => fx.big({ kind: 'hit', set: FACES.d20, final: pad('d20', v), title: `${who} — 명중 주사위 (d20 ≤ ${need})`, result: `d20 = ${v} → ${v <= need ? '명중!' : '빗나감…'}`, hold: 500 });
   // 판정 d20: need 이하가 나오면 성공 (확률 = need × 5%)
   fx.check = (v, need, ok, tag) => fx.small({ set: FACES.d20, final: pad('d20', v), label: `${tag} ${need * 5}%`, text: `${v} ≤ ${need}? ${ok ? '성공' : '실패'}`, cls: ok ? 'ok' : 'fail' });
   // 보너스 주사위 d6 (+ + − − 0 0) 와, +/−일 때 굴리는 d20

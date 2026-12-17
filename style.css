@@ -46,7 +46,7 @@ aside { width: 360px; padding: 10px; overflow-y: auto; background: #181d2c; bord
 .ub { flex: 1; display: flex; flex-direction: column; gap: 2px; } .ub small { color: #9aa3c4; }
 .hpbar { height: 8px; background: #0008; border-radius: 4px; overflow: hidden; } .hpbar i { display: block; height: 100%; }
 .mpline { margin-top: 4px; color: #cbd2ee; font-size: 13px; }
-.actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; } .actions button { padding: 6px 2px; }
+.actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } .actions button { padding: 6px 0; font-size: 13px; letter-spacing: -.3px; }
 .modal .box.small { height: auto; max-height: 85vh; width: min(560px, 94vw); overflow: auto; }
 .csub { color: #cbd2ee; font-size: 13px; margin-bottom: 8px; white-space: pre-line; }
 #choiceBody { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
@@ -221,4 +221,62 @@ body { overscroll-behavior: none; }
 #gdTip .gd-b { display: flex; gap: 6px; margin-top: 8px; } #gdTip .gd-b span { flex: 1; } #gdTip .pri { background: #2563eb; border-color: #60a5fa; }
 @media (max-width: 820px), (pointer: coarse) and (max-width: 1100px) { #active .ucard img { width: 48px; height: 48px; } #active .ucard { padding: 4px 6px; } .mpline { font-size: 12px; } }
 
-@media (max-width: 820px), (pointer: coarse) and (max-width: 1100px) { .actions { grid-template-columns: repeat(6, 1fr); gap: 4px; } .actions button { padding: 8px 0; font-size: 12.5px; min-height: 34px; } #sub .mv { min-height: 46px; padding: 4px 6px 4px 8px; } #sub .mv b { font-size: 14px; } }
+@media (max-width: 820px), (pointer: coarse) and (max-width: 1100px) { .actions { grid-template-columns: repeat(4, 1fr); gap: 4px; } .actions button { padding: 8px 0; font-size: 12.5px; min-height: 34px; } #sub .mv { min-height: 46px; padding: 4px 6px 4px 8px; } #sub .mv b { font-size: 14px; } }
+
+/* ===== 미니맵 ===== */
+#minimap { position: absolute; top: 6px; right: 6px; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; pointer-events: none; }
+#minimap canvas { opacity: var(--mini-op, .6); transition: opacity .15s; pointer-events: auto; background: #0d112080; border: 1px solid #5b6794; border-radius: 8px; box-shadow: 0 3px 12px #000a; cursor: pointer; touch-action: none; }
+#minimap button { pointer-events: auto; padding: 0 8px; min-height: 22px; font-size: 11px; background: #0d1120d0; }
+#minimap.off canvas { display: none; }#minimap canvas:hover, #minimap canvas:active { opacity: 1; }
+.actions button { white-space: nowrap; }
+
+/* ===== 설정 ===== */
+#settings { z-index: 95; }
+#settings .set-box { gap: 10px; width: min(440px, 94vw); }
+.set-head { display: flex; justify-content: space-between; align-items: center; position: sticky; top: -12px; background: #232a3d; padding: 6px 0; }
+.set-head h3 { margin: 0; }
+.set-box section { flex: none; background: #1b2132; border-radius: 10px; padding: 8px 12px; }
+.set-box h4 { margin: 0 0 4px; } .set-box p { margin: 0 0 4px; font-size: 12px; color: #9aa3c4; }
+.set-box label { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 36px; font-size: 14px; }
+.set-box input[type=checkbox] { width: 22px; height: 22px; flex: none; } .set-box input[type=range] { width: 46%; }
+.gtop #bGuide + button { flex: none; padding: 4px 10px; font-size: 13px; min-height: 30px; }
+/* ===== 기술 배틀 화면 ===== */
+#battle { position: fixed; inset: 0; z-index: 14; display: flex; align-items: center; justify-content: center; background: #000c; opacity: 0; transition: opacity .2s; cursor: pointer; }
+#battle.on { opacity: 1; }
+.bt-stage { position: relative; width: min(760px, 100vw); height: min(480px, 76vh); overflow: hidden; border-radius: 14px; border: 3px solid #e9dfc4; display: flex; flex-direction: column;
+  background: linear-gradient(#8fd0ff 0%, #cfeeff 42%, #9ed36a 42.5%, #6fae4a 100%); }
+.bt-row { flex: 1; display: flex; align-items: flex-end; min-height: 0; padding: 0 4%; gap: 4px; }
+.bt-row.far { justify-content: flex-end; } .bt-row.near { justify-content: flex-start; padding-bottom: 46px; }
+.bt-mon { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.bt-body { position: relative; z-index: 2; } .bt-body img { display: block; width: clamp(86px, 24vw, 170px); height: clamp(86px, 24vw, 170px); object-fit: contain; filter: drop-shadow(0 6px 4px #0005); }
+.bt-row.near img { width: clamp(100px, 30vw, 200px); height: clamp(100px, 24vh, 200px); transform: scaleX(-1); }
+#battle[data-many] .bt-mon.foe img { width: clamp(50px, 13vw, 100px); height: clamp(50px, 13vw, 100px); }
+.bt-pad { position: absolute; bottom: -6px; left: 50%; width: 110%; height: 28px; transform: translateX(-50%); border-radius: 50%; background: #5c8f3dcc; box-shadow: inset 0 4px 0 #ffffff40; }
+.bt-hp { position: relative; z-index: 3; background: #1b2132ee; border: 2px solid #e9dfc4; border-radius: 8px 2px 8px 2px; padding: 3px 8px; min-width: 96px; max-width: 100%; font-size: 12px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; }
+#battle[data-many] .bt-mon.foe .bt-hp { min-width: 56px; padding: 2px 4px; font-size: 10px; }
+.bt-bar { height: 7px; background: #0008; border-radius: 4px; overflow: hidden; } .bt-bar i { display: block; height: 100%; transition: width .7s; }
+.bt-hp small { display: block; text-align: right; color: #cbd5e1; }
+.bt-msg { position: absolute; left: 8px; right: 8px; bottom: 6px; z-index: 6; background: #1b2132f2; border: 2px solid #e9dfc4; border-radius: 8px; padding: 8px 12px; font-size: 15px; font-weight: 700; min-height: 20px; }
+.bt-shot { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; line-height: 1; filter: drop-shadow(0 0 6px var(--c)); }
+.bt-shot.orb { width: .7em; height: .7em; border-radius: 50%; background: radial-gradient(#fff, var(--c) 60%, transparent); }
+.bt-shot.ring { width: 2.4em; height: 2.4em; border-radius: 50%; border: 4px solid var(--c); box-sizing: border-box; }
+.bt-beam { position: absolute; z-index: 3; height: 14px; margin-top: -7px; transform-origin: 0 50%; border-radius: 8px; background: linear-gradient(#fff0, var(--c), #fff, var(--c), #fff0); animation: btBeam .75s ease-out both; pointer-events: none; }
+@keyframes btBeam { 0% { clip-path: inset(0 100% 0 0); opacity: 1; } 55% { clip-path: inset(0 0 0 0); opacity: .95; } 100% { opacity: 0; } }
+.bt-mon.charge .bt-body { animation: btCharge .28s ease-in-out; }
+@keyframes btCharge { 50% { transform: scale(1.12) translateY(-8px); filter: brightness(1.6); } }
+.bt-mon.aura .bt-body { animation: btAura .42s ease-in-out 2; }
+@keyframes btAura { 50% { filter: drop-shadow(0 0 18px var(--c)) brightness(1.35); transform: scale(1.06); } }
+.bt-mon.struck .bt-body { animation: btStruck .12s linear infinite; }
+@keyframes btStruck { 25% { transform: translateX(-7px); filter: brightness(2.2); } 75% { transform: translateX(7px); } }
+.bt-mon.hurt .bt-body { animation: btBlink .15s steps(2) 5; }
+@keyframes btBlink { 50% { opacity: .15; } }
+.bt-mon.fainted .bt-body { animation: btFaint .7s .5s forwards ease-in; }
+@keyframes btFaint { to { transform: translateY(60px) scale(.9); opacity: 0; } }
+.bt-num { position: absolute; top: 38%; left: 50%; z-index: 5; transform: translateX(-50%); font-size: 26px; font-weight: 900; color: #fff; text-shadow: 0 0 4px #000, 0 2px 0 #000; white-space: nowrap; animation: btNum .5s ease-out both; }
+.bt-num.bad { color: #ff6b6b; } .bt-num.good { color: #6ee7a0; }
+@keyframes btNum { from { transform: translate(-50%, 16px) scale(.6); opacity: 0; } }
+@media (max-width: 820px) { .bt-stage { height: min(440px, 62vh); border-radius: 0; border-width: 3px 0; } }.bt-body img { object-position: center bottom; }
+.sd-fx { position: absolute; z-index: 4; pointer-events: none; opacity: 0; object-fit: fill; }
+.sd-bg { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background-size: cover !important; }
+.sd-shield { border: 3px solid #bfe8ff; border-radius: 12px; background: #8fd0ff55; box-sizing: border-box; }
+.bt-stage .bt-mon.far, .bt-stage .bt-mon { isolation: auto; }

@@ -68,8 +68,18 @@ const CONTACT_RANGE = 3;
 for (const m of Object.values(MOVES)) {
   if (m.shape === 'line' && m.range === 1 && m.cls !== 'status') { m.contact = true; m.range = CONTACT_RANGE; }
 }
-const CLS_KO = { physical: '물리', special: '특수', status: '변화' };
-const STAT_KO = { atk: '공격', def: '방어', spa: '특공', spd: '특방', spe: '스피드', acc: '명중', eva: '회피' };
+const CLS_KO = { physical: '공격', special: '공격', status: '변화' };
+const STAT_KO = { atk: '공격', def: '방어', spe: '스피드', acc: '명중', eva: '회피' };
+// 특수공격·특수방어는 공격·방어로 통합한다: 기술의 능력 변화를 불러올 때 합쳐 둔다 (같은 방향이면 한 번만)
+Object.values(MOVES).forEach(m => {
+  if (!m.fx || !m.fx.stats) return;
+  const sum = {};
+  m.fx.stats.forEach(([s, c]) => {
+    const k = s === 'spa' ? 'atk' : s === 'spd' ? 'def' : s;
+    sum[k] = !(k in sum) ? c : Math.sign(c) !== Math.sign(sum[k]) ? sum[k] + c : Math.abs(c) > Math.abs(sum[k]) ? c : sum[k];
+  });
+  m.fx.stats = Object.entries(sum).filter(([, c]) => c);
+});
 const ST_KO = { brn: '화상', par: '마비', psn: '독', slp: '잠듦', frz: '얼음', cnf: '혼란' };
 const IMMUNE = { brn: 'fire', par: 'electric', psn: ['poison', 'steel'], frz: 'ice' };
 
@@ -96,18 +106,22 @@ function fxText(m) {
 }
 
 // ---------- 스탯 ----------
+// 진화 단계별 체력: 최종 단계 100% / 최종까지 1번 남음 70% / 2번 남음 50% (10 단위 반올림)
+const HP_BY_STEPS = [1, 0.7, 0.5];
+const stepsToFinal = dex => { const e = evolutionsOf(dex); return e.length ? 1 + Math.max(...e.map(stepsToFinal)) : 0; };
+const hpOf = dex => Math.round(window.BG[dex].hp * HP_BY_STEPS[Math.min(2, stepsToFinal(dex))] / 10) * 10;
 function makeStats(dex) {
   const b = window.BG[dex];
-  return { hp: b.hp, atk: b.attack, def: b.defense, spe: b.speed };
+  return { hp: hpOf(dex), atk: b.attack, def: b.defense, spe: b.speed };
 }
 const stageMult = s => (s >= 0 ? (2 + s) / 2 : 2 / (2 - s));
 const accMult = s => (s >= 0 ? (3 + s) / 3 : 3 / (3 - s));
 // 보드게임용 단순 스탯(data/bg_pokemon.js): hp(레벨50 기준, 10단위), attack/defense/speed(-3~+3)
-// 랭크 변화(공격/특공, 방어/특방, 스피드)는 등급에 그대로 +/- 로 더해진다.
+// 랭크 변화(공격, 방어, 스피드)는 등급에 그대로 +/- 로 더해진다.
 const clampG = v => Math.max(-6, Math.min(6, v));
 const _abS = (u, s) => (typeof abStat === 'function' ? abStat(u, s) : 0);
-const effAttack = u => clampG(u.stats.atk + Math.max(u.stages.atk || 0, u.stages.spa || 0) - (u.status === 'brn' ? 1 : 0) + _abS(u, 'atk'));
-const effDefense = u => clampG(u.stats.def + Math.max(u.stages.def || 0, u.stages.spd || 0) + _abS(u, 'def'));
+const effAttack = u => clampG(u.stats.atk + (u.stages.atk || 0) - (u.status === 'brn' ? 1 : 0) + _abS(u, 'atk'));
+const effDefense = u => clampG(u.stats.def + (u.stages.def || 0) + _abS(u, 'def'));
 const effSpeed = u => clampG(u.stats.spe + (u.stages.spe || 0) - (u.status === 'par' ? 2 : 0) + _abS(u, 'spe'));
 const movePoints = u => Math.max(1, CFG.MOVE_POINTS + effSpeed(u) + (typeof abMove === 'function' ? abMove(u) : 0));  // 기본 5 + 스피드 등급
 const GRADE_PCT = 5;  // 등급 1당 명중률 5%p
@@ -135,7 +149,7 @@ function statusScore(mv) {
   if (f.stats) return 2;
   return 1;
 }
-// 반환: [공격, 공격, 변화, 변화, 자유, 자유] (없으면 null)
+// 반환: [공격, 공격, 변화, 변화] (없으면 null)
 function defaultMoves(dexId) {
   const learn = DEX[dexId].learn.map(n => MOVES[n]);
   const atk = learn.filter(m => m.cls !== 'status').sort((a, b) => attackScore(dexId, b) - attackScore(dexId, a));
@@ -157,19 +171,17 @@ function defaultMoves(dexId) {
     const sig = JSON.stringify([m.fx.heal ? 'h' : m.fx.ailment || '', m.fx.stats ? m.fx.stats[0][0] : '']);
     if (!s2.some(x => x.sig === sig)) s2.push({ m, sig });
   }
-  pickAtk(2);
-  const free = picked.slice(2, 4);
-  const res = [a2[0], a2[1], s2[0]?.m, s2[1]?.m, free[0], free[1]];
+  const res = [a2[0], a2[1], s2[0]?.m, s2[1]?.m];
   return res.map(m => (m ? m.id : null));
 }
-// 탐험 규칙의 초기 기술: 공격 2 + 변화 2 만 가지고 시작하고, 자유 슬롯 2칸은 비어 있다 (탐험으로 얻은 기술 카드를 장착)
+// 기술은 공격 2 + 변화 2 의 4칸 고정 (기술 얻기로 얻은 기술 카드로 교체)
 // 속성별 대표 기본 공격기 (위력 50 이하의 약한 기술)
 const BASIC_ATTACK = {
   normal: 'tackle', fire: 'ember', water: 'water-gun', electric: 'thunder-shock', grass: 'vine-whip', ice: 'powder-snow',
   fighting: 'mach-punch', poison: 'acid', ground: 'mud-slap', flying: 'peck', psychic: 'confusion', bug: 'fury-cutter',
   rock: 'rock-throw', ghost: 'lick', dragon: 'twister', dark: 'pursuit', steel: 'bullet-punch', fairy: 'fairy-wind',
 };
-// 시작 기술: 공격 2(자기 속성 대표기 / 단일 속성이면 노말 기술 하나 추가) + 변화 2, 자유 슬롯 2칸은 비어 있음
+// 시작 기술: 공격 2(자기 속성 대표기 / 단일 속성이면 노말 기술 하나 추가) + 변화 2
 function startMoves(dexId) {
   const types = DEX[dexId].types;
   let atk;
@@ -177,7 +189,7 @@ function startMoves(dexId) {
   else if (types[0] === 'normal') atk = ['tackle', 'scratch'];
   else atk = [BASIC_ATTACK[types[0]], BASIC_ATTACK.normal];
   const d = defaultMoves(dexId);
-  return [atk[0], atk[1], d[2], d[3], null, null];
+  return [atk[0], atk[1], d[2], d[3]];
 }
 // ---------- 기술 카드 덱 (인쇄·게임 공통) ----------
 // 기준: (1) 포켓몬 카드에 인쇄된 시작 기술(공격2+변화2)은 모두 포함
@@ -191,27 +203,40 @@ const MOVE_DECK = (() => {
     DEX[id].learn.forEach(n => { learnCnt[n] = (learnCnt[n] || 0) + 1; });
   });
   const deck = new Set(core);
+  const sigAll = new Set(Object.values(SPECIAL.signature).flat());   // 전용기는 기술 카드 덱에 넣지 않는다
   for (const t of Object.keys(TYPE_KO)) {
     if (t === 'normal') continue;
     const have = [...deck].filter(m => MOVES[m].type === t).length;
-    const rest = Object.values(MOVES).filter(m => m.type === t && m.id !== 'struggle' && !deck.has(m.id))
+    const rest = Object.values(MOVES).filter(m => m.type === t && m.id !== 'struggle' && !deck.has(m.id) && !sigAll.has(m.id))
       .sort((a, b) => (learnCnt[b.id] || 0) - (learnCnt[a.id] || 0) || (b.power || 0) - (a.power || 0));
     rest.slice(0, Math.max(0, MOVE_MIN - have)).forEach(m => deck.add(m.id));
   }
+  sigAll.forEach(m => deck.delete(m));
   return deck;
-})();// 자유 편성 모드: 시작 기술 4개 + 자유 슬롯 2칸은 위력 60 이하의 기술 중 점수가 높은 것으로 채운다(탐험으로 기술을 얻을 수 없으므로)
-function freeMoves(dexId) {
-  const m = startMoves(dexId), used = new Set(m.filter(Boolean));
-  const cand = DEX[dexId].learn.map(n => MOVES[n]).filter(x => x && !used.has(x.id) && x.cls !== 'status' && x.power && x.power <= 60 && !(x.fx && (x.fx.selfDestruct || x.fx.ohko)))
-    .sort((a, b) => attackScore(dexId, b) - attackScore(dexId, a));
-  m[4] = cand[0] ? cand[0].id : null; m[5] = cand[1] ? cand[1].id : null;
-  return m;
-}// 슬롯 규칙: 0,1 공격 / 2,3 변화 / 4,5 자유
-const SLOT_KIND = ['attack', 'attack', 'status', 'status', 'free', 'free'];
-const SLOT_LABEL = { attack: '공격', status: '변화', free: '자유' };
+})();
+// ---------- 전용기 (data/special.js) ----------
+const SIG_MOVES = new Set(Object.values(SPECIAL.signature).flat());
+const SIG_PREFER = ['volt-tackle'];   // 여러 개면 먼저 고르는 기술
+// 이 포켓몬이 배우는 전용기: 공격 1개 + 변화 1개까지
+// ids 를 주면 그중에서만 고른다 (진화로 새로 생긴 전용기). 아니면 그 단계에서만 쓰는 기술(가진 포켓몬이 적은 것)을 우선한다
+const sigHolders = id => Object.entries(SPECIAL.signature).filter(([d, l]) => +d < 10000 && l.includes(id)).length;
+function signatureOf(dexId, ids = SPECIAL.signature[dexId] || []) {
+  const list = ids.map(id => MOVES[id]).filter(Boolean);
+  const best = (arr, score) => arr.find(m => SIG_PREFER.includes(m.id)) || arr.sort((a, b) => sigHolders(a.id) - sigHolders(b.id) || score(b) - score(a))[0];
+  return [best(list.filter(m => m.cls !== 'status'), m => attackScore(dexId, m)), best(list.filter(m => m.cls === 'status'), statusScore)].filter(Boolean).map(m => m.id);
+}
+// 새로 나오는 포켓몬의 기술: 기본 구성에 전용기를 넣는다 (공격 전용기는 2번 칸, 변화 전용기는 3번 칸)
+const freeMoves = dexId => {
+  const moves = startMoves(dexId);
+  signatureOf(dexId).forEach(id => { moves[MOVES[id].cls === 'status' ? 2 : 1] = id; });
+  return moves;
+};
+// 슬롯 규칙: 0,1 공격 / 2,3 변화
+const SLOT_KIND = ['attack', 'attack', 'status', 'status'];
+const SLOT_LABEL = { attack: '공격', status: '변화' };
 function slotAllows(slot, mv) {
   const k = SLOT_KIND[slot];
-  return k === 'free' || (k === 'attack' ? mv.cls !== 'status' : mv.cls === 'status');
+  return k === 'attack' ? mv.cls !== 'status' : mv.cls === 'status';
 }
 
 // ---------- 아이템 ----------
@@ -227,15 +252,29 @@ const newBag = (n = 0) => Object.fromEntries(Object.keys(ITEMS).map(k => [k, n])
 
 // ---------- 탐험 ----------
 const EXP = window.EXPLORE;  // data/explore.js: 시작 포켓몬, 기본 단계 포켓몬, 진화 표
-// 탐험 결과 d6 (면: + + − − 0 0) -> 결과
-const EXPLORE_MAP = { '+': 'move', '-': 'tool', '0': 'pokemon' };
-const EXPLORE_KO = { move: '기술 얻기', tool: '도구 얻기', pokemon: '포켓몬 얻기' };
-// 탐험 권한이 없는 포켓몬의 탐험: 포켓몬 얻기 대신 특수 이벤트 카드
-const EXPLORE_KO_SUB = { move: '기술 얻기', tool: '도구 얻기', pokemon: '이벤트 카드 얻기' };
 // 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
 const TOOL_D6 = ['potion', 'evolution-stone', 'full-heal', 'speed-up', 'attack-up', 'defense-up'];
-const rollD6Face = () => ['+', '+', '-', '-', '0', '0'][Math.floor(Math.random() * 6)];
 const evolutionsOf = dex => EXP.evoTo[dex] || [];
+// ---------- 메가진화: 진화의 돌로만. 일반 진화 표와 따로 둔다 (HP·자동 진화에 영향 없음) ----------
+const megaOf = dex => SPECIAL.megaOf[dex] || [];
+// ---------- 이브이: 첫 진화는 시간이 지나면 무작위로, 그 뒤 진화의 돌로 형태 변경(바꿀 때마다 HP +50, 공·방·스 중 하나 +1) ----------
+const EEVEE = 133;
+const isEeveelution = dex => evolutionsOf(EEVEE).includes(+dex);
+const EEVEE_HP_STEP = 50;
+const eeveeHp = (dex, changes) => hpOf(dex) + EEVEE_HP_STEP * changes;   // 그 형태의 원래 HP + 형태를 바꾼 횟수 × 50
+const stoneTargets = dex => {
+  if (+dex === EEVEE) return [];
+  if (isEeveelution(dex)) return evolutionsOf(EEVEE).filter(id => id !== +dex);
+  return evolutionsOf(dex).length ? evolutionsOf(dex) : megaOf(dex);
+};
+const isMega = dex => !!(DEX[dex] && DEX[dex].megaBase);
+// 메가 그림이 아직 없으면 원래 포켓몬의 그림을 쓴다
+const imgId = dex => (isMega(dex) && !SPECIAL.art.includes(+dex) ? DEX[dex].megaBase : dex);
+SPECIAL.megas.forEach(m => {
+  DEX[m.id] = { ...DEX[m.base], id: m.id, name: m.name, ko: m.ko, types: m.types, stats: m.stats, abilities: [{ ko: m.ability, hidden: false }], megaBase: m.base };
+  window.BG[m.id] = { hp: window.BG[m.base].hp, ...m.bg };
+  if (SPECIAL.signature[m.base]) SPECIAL.signature[m.id] = SPECIAL.signature[m.base];
+});
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
@@ -346,6 +385,7 @@ function reachable(board, units, unit, budget) {
     }
   }
   // 아군이 서 있는 칸은 목적지가 될 수 없음
+  best.all = new Map(best);   // 이동 경로를 되짚을 때 쓴다 (아군 칸을 지나가는 경로 포함)
   for (const k of occ.keys()) best.delete(k);
   return best;
 }
@@ -455,10 +495,14 @@ const snap5 = p => Math.round(p / 5) * 5;
 // pct(%)의 확률로 성공. d20을 굴려 (pct/5) 이하가 나오면 성공하는 것과 같다.
 // tag를 주면 화면에 판정 주사위(d20)를 보여 준다.
 const chance = (pct, tag) => {
-  const need = snap5(pct) / 5, v = rnd20(), ok = v <= need;
+  const need = snap5(pct) / 5;
+  let v;
+  if (tag === '명중' && Dice.forced != null) { v = Dice.forced; Dice.forced = null; } else v = rnd20();   // 직접 굴린 명중 주사위 눈을 그대로 사용
+  const ok = v <= need;
   if (tag && typeof DiceFx !== 'undefined') DiceFx.check(v, need, ok, tag);
   return ok;
 };
+const Dice = { forced: null };
 const rnd20 = () => 1 + Math.floor(Math.random() * 20);
 // ---- 속성 주사위 (d20): 1~18 = 타입 18종(TYPE_KO 순서), 19 = 다시 굴리기, 20 = 원하는 타입 선택 ----
 const TYPE_DIE = Object.keys(TYPE_KO);

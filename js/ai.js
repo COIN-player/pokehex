@@ -94,7 +94,9 @@ async function runAI(u, id) {
 
   if (plan.score > 3) {
     const cur = key(u.q, u.r);
-    if (plan.tile !== cur && doMove(u, plan.tile)) { renderAll(); await sleep(700); }
+    const walking = plan.tile !== cur && doMove(u, plan.tile);
+    if (walking) { await walking; await sleep(300); }
+    if (!ok()) return;
   } else {
     // 적에게 접근 (높은 지형 선호)
     let bestK = null, bestV = 1e9;
@@ -102,7 +104,8 @@ async function runAI(u, id) {
       const v = nearestEnemyDist(u, pos) * 10 - pos.h * 2 + reach.get(k).cost * 0.1;
       if (v < bestV) { bestV = v; bestK = k; }
     }
-    if (bestK && bestK !== key(u.q, u.r) && doMove(u, bestK)) { renderAll(); await sleep(700); }
+    const walking = bestK && bestK !== key(u.q, u.r) && doMove(u, bestK);
+    if (walking) { await walking; await sleep(300); }
     if (!ok()) return;
     if (!usedItem) {
       const here = [[key(u.q, u.r), G.board.tiles.get(key(u.q, u.r))]];
@@ -114,8 +117,9 @@ async function runAI(u, id) {
     await resolveMove(u, plan.idx, plan.aim);
     await sleep(500);
   } else if (!G.turn.acted) {
-    // 칠 상대가 없으면 탐험 (행동 1회). 탐험 권한이 없는 포켓몬이면 explore()가 특수 이벤트 카드를 뽑는다.
-    await explore(u);
+    // 칠 상대가 없으면 탐험 (행동 1회). 권한이 있으면 주로 포켓몬을, 없으면 주로 도구·기술을 찾는다.
+    const pk = canExplore(u) ? canFindPokemon(u.team) && Math.random() < 0.7 : Math.random() < 0.3;
+    await explore(u, pk ? 'pokemon' : Math.random() < 0.5 ? 'tool' : 'move');
     await sleep(900);
   }
   if (!ok()) return;

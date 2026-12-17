@@ -1,8 +1,8 @@
 // 카드 UI: 포켓몬 카드 / 기술 카드 / 도구 카드, 획득 연출(뒤집히는 카드), 하단 '카드 테이블'
-// 오프라인 보드게임으로 옮길 때 그대로 인쇄할 수 있도록 카드에 필요한 모든 값(HP·등급·이동·기술 6칸)을 적어 둔다.
+// 오프라인 보드게임으로 옮길 때 그대로 인쇄할 수 있도록 카드에 필요한 모든 값(HP·등급·이동·기술 4칸)을 적어 둔다.
 const Cards = (() => {
   const cd = {};
-  const art = id => `images/artwork_m/${id}.png`;
+  const art = id => `images/artwork_m/${imgId(id)}.png`;
   const gsg = v => (v > 0 ? '+' + v : String(v));
   const $id = id => document.getElementById(id);
   const hexBg = types => {
@@ -38,11 +38,11 @@ const Cards = (() => {
   }
 
   // ---- 포켓몬 카드 ----
-  // o: { unit, mini, moves: [id|null ×6] }
+  // o: { unit, mini, moves: [id|null ×4] }
   cd.pokemon = function (dex, o = {}) {
     const d = DEX[dex], u = o.unit, st = u ? u.stats : makeStats(dex);
     const hpNow = u ? u.hp : st.hp, hpR = hpNow / st.hp;
-    const slots = u ? u.slots : (o.moves || startMoves(dex)).map(id => (id ? { id, pp: MOVES[id].pp } : null));
+    const slots = u ? u.slots : (o.moves || freeMoves(dex)).map(id => (id ? { id, pp: MOVES[id].pp } : null));
     const evo = evolutionsOf(dex).map(i => DEX[i].ko).join(' / ');
     const dead = u && !u.alive;
     const teamCol = u ? TEAM_COLOR[u.team] : null;
@@ -55,8 +55,8 @@ const Cards = (() => {
         <div class="pc-mini-foot"><span>HP ${hpNow}</span><span>${d.types.map(t => TYPE_KO[t]).join('/')}</span></div>
       </div>`;
     }
-    // 기술 슬롯 6칸: 공격 2 / 변화 2 / 자유 2. 인쇄된 기본 기술이 꽂혀 있고, 빈 자리에는 기술 카드를 올려 장착한다.
-    const SK_NAME = { attack: '공격 슬롯', status: '변화 슬롯', free: '자유 슬롯' };
+    // 기술 슬롯 4칸: 공격 2 / 변화 2. 인쇄된 기본 기술이 꽂혀 있고, 빈 자리에는 기술 카드를 올려 장착한다.
+    const SK_NAME = { attack: '공격 슬롯', status: '변화 슬롯' };
     const moves = slots.map((s, i) => {
       const k = SLOT_KIND[i];
       if (!s) return `<div class="sk sk-${k} empty"><i class="sk-tag">${SK_NAME[k]}</i><span class="sk-empty">＋ 기술 카드를<br>올려 놓기</span></div>`;
@@ -71,9 +71,9 @@ const Cards = (() => {
       <div class="pc-types">${chips(d.types)}</div>
       <div class="pc-grades"><span>공격<b>${gsg(st.atk)}</b></span><span>방어<b>${gsg(st.def)}</b></span><span>스피드<b>${gsg(st.spe)}</b></span><span>이동<b>${CFG.MOVE_POINTS + st.spe}</b></span></div>
       <div class="pc-ab"><b>특성 ${u ? (u.ab || '-') : (abilityOf(dex) || '-')}</b><span>${abText(u ? u.ab : abilityOf(dex))}</span></div>
-      <div class="pc-slots-h">기술 슬롯 <small>공격 2 · 변화 2 · 자유 2</small></div>
+      <div class="pc-slots-h">기술 슬롯 <small>공격 2 · 변화 2</small></div>
       <div class="pc-slots">${moves}</div>
-      <div class="pc-foot">${evo ? `진화(진화의 돌): ${evo}` : '최종 진화'}</div>
+      <div class="pc-foot">${dex === EEVEE ? '시간이 지나면 무작위로 진화' : isEeveelution(dex) ? '진화의 돌: 다른 형태로 변경' : evo ? `진화(진화의 돌): ${evo}` : megaOf(dex).length ? `메가진화(진화의 돌): ${megaOf(dex).map(i => DEX[i].ko).join(' / ')}` : isMega(dex) ? '메가진화' : '최종 진화'}</div>
     </div>`;
   };
 
@@ -84,7 +84,7 @@ const Cards = (() => {
     const acc = m.acc == null ? '필중' : (m.fx && m.fx.ohko ? `${m.acc}%` : '기본');
     return `<div class="mcardx" style="--c1:${c};--c2:${c}">
       <div class="pc-head"><span class="pc-name">${m.ko}</span><span class="pc-hp">${TYPE_KO[m.type]}</span></div>
-      <div class="mc-kind">${CLS_KO[m.cls]} 기술 · 장착 가능 슬롯: <i class="sl sl-${m.cls === 'status' ? 'status' : 'attack'}">${m.cls === 'status' ? '변화' : '공격'}</i> <i class="sl sl-free">자유</i></div>
+      <div class="mc-kind">${CLS_KO[m.cls]} 기술 · 장착 가능 슬롯: <i class="sl sl-${m.cls === 'status' ? 'status' : 'attack'}">${m.cls === 'status' ? '변화' : '공격'}</i></div>
       <div class="mc-power"><span>위력</span><b>${p}</b></div>
       ${hexDiagram(m)}
       <div class="mc-info"><span>${moveRangeText(m)}</span><span>명중 ${acc}</span><span>PP ${m.pp}</span></div>
