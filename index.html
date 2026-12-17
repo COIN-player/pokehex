@@ -12,9 +12,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=1218012415">
-<link rel="stylesheet" href="css/scene.css?v=1218012415">
-<link rel="stylesheet" href="css/fx.css?v=1218012415">
+<link rel="stylesheet" href="style.css?v=1218014207">
+<link rel="stylesheet" href="css/scene.css?v=1218014207">
+<link rel="stylesheet" href="css/fx.css?v=1218014207">
 </head>
 <body>
 
@@ -25,7 +25,7 @@
     <label>맵 크기(중심에서 가장자리까지 칸 수) <input id="radius" type="range" min="4" max="21"> <b id="radiusV"></b></label>
     <label>높이 블록 수 <input id="blocks" type="range" min="0" max="400"> <b id="blocksV"></b> <small id="tilesV"></small></label>
     <label>규칙 <select id="rule"><option value="explore">탐험 (속성 주사위로 시작 1마리, 탐험으로 성장)</option><option value="free">자유 편성 (6마리 직접 구성)</option></select></label>
-    <label>모드 <select id="mode"><option value="ai">1P vs 컴퓨터</option><option value="hot">2인 번갈아 플레이</option></select></label>
+    <label>모드 <select id="mode"><option value="ai">1P vs 컴퓨터</option><option value="hot">2인 번갈아 플레이</option><option value="cvc">컴퓨터 vs 컴퓨터 (관전·시뮬레이션)</option></select></label>
     <label><input id="ff" type="checkbox"> 아군 피해(광역 공격이 아군도 맞힘)</label>
     <button id="startBtn" class="start">전투 시작</button> <span id="startHint" class="warn"></span>
   </div>
@@ -59,7 +59,7 @@
 
 <!-- ===== 게임 ===== -->
 <section id="game" class="hidden">
-  <div class="gtop"><b id="round"></b><div id="order"></div><button id="bGuide" title="화면 보는 법과 할 수 있는 행동 안내">❓ 가이드</button><button type="button" data-settings title="설정">⚙️</button></div>
+  <div class="gtop"><b id="round"></b><div id="order"></div><select id="speed" class="hidden" title="컴퓨터 대전 진행 속도"><option value="1">1배속</option><option value="4">4배속</option><option value="max">최고속</option></select><button id="bGuide" title="화면 보는 법과 할 수 있는 행동 안내">❓ 가이드</button><button type="button" data-settings title="설정">⚙️</button></div>
   <div class="gmain">
     <div class="boardwrap">
       <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="gBoard"></g><g id="gFloat" style="pointer-events:none"></g></svg>
@@ -83,26 +83,26 @@
   <div id="hand"></div>
 </section>
 
-<script src="data/game_data.js?v=1218012415"></script>
-<script src="data/bg_pokemon.js?v=1218012415"></script>
-<script src="data/explore.js?v=1218012415"></script>
-<script src="data/special.js?v=1218012415"></script>
- <script src="js/sound.js?v=1218012415"></script>
-<script src="js/settings.js?v=1218012415"></script>
-<script src="js/rules.js?v=1218012415"></script>
-<script src="js/dice.js?v=1218012415"></script>
-<script src="js/fx.js?v=1218012415"></script>
-<script src="data/abilities.js?v=1218012415"></script>
-<script src="js/abilities.js?v=1218012415"></script>
-<script src="js/scene.js?v=1218012415"></script>
-<script src="js/events.js?v=1218012415"></script>
-<script src="js/showdown-anims.js?v=1218012415"></script>
-<script src="js/showdown-player.js?v=1218012415"></script>
-<script src="js/battle.js?v=1218012415"></script>
-<script src="js/cards.js?v=1218012415"></script>
-<script src="js/game.js?v=1218012415"></script>
-<script src="js/ai.js?v=1218012415"></script>
-<script src="js/sound-hooks.js?v=1218012415"></script>
+<script src="data/game_data.js?v=1218014207"></script>
+<script src="data/bg_pokemon.js?v=1218014207"></script>
+<script src="data/explore.js?v=1218014207"></script>
+<script src="data/special.js?v=1218014207"></script>
+ <script src="js/sound.js?v=1218014207"></script>
+<script src="js/settings.js?v=1218014207"></script>
+<script src="js/rules.js?v=1218014207"></script>
+<script src="js/dice.js?v=1218014207"></script>
+<script src="js/fx.js?v=1218014207"></script>
+<script src="data/abilities.js?v=1218014207"></script>
+<script src="js/abilities.js?v=1218014207"></script>
+<script src="js/scene.js?v=1218014207"></script>
+<script src="js/events.js?v=1218014207"></script>
+<script src="js/showdown-anims.js?v=1218014207"></script>
+<script src="js/showdown-player.js?v=1218014207"></script>
+<script src="js/battle.js?v=1218014207"></script>
+<script src="js/cards.js?v=1218014207"></script>
+<script src="js/game.js?v=1218014207"></script>
+<script src="js/ai.js?v=1218014207"></script>
+<script src="js/sound-hooks.js?v=1218014207"></script>
 <script>
 // 오프라인 실행(PWA): https 주소나 ?sw 를 붙인 localhost 에서만 서비스워커를 등록한다 (개발 중 캐시 방지)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || (location.hostname === 'localhost' && /[?&]sw\b/.test(location.search)))) {

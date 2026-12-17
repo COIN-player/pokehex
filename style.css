@@ -280,3 +280,6 @@ body { overscroll-behavior: none; }
 .sd-bg { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; background-size: cover !important; }
 .sd-shield { border: 3px solid #bfe8ff; border-radius: 12px; background: #8fd0ff55; box-sizing: border-box; }
 .bt-stage .bt-mon.far, .bt-stage .bt-mon { isolation: auto; }
+
+.gtop #speed { flex: none; font-size: 13px; min-height: 30px; }
+.gtop #speed.hidden { display: none; }
