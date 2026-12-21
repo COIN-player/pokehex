@@ -2,7 +2,7 @@
 // 각 포켓몬은 특성 1개를 가진다(숨겨진 특성이 아닌 첫 번째). 진화하면 진화 후 포켓몬의 특성으로 바뀐다.
 const ABIL = window.ABILITY || {};
 if (window.SPECIAL) for (const [k, rule] of Object.entries(SPECIAL.abilities)) if (!ABIL[k]) ABIL[k] = { c: 'B', rule };
-const abilityOf = dex => { const l = (DEX[dex] && DEX[dex].abilities) || []; const a = l.find(x => !x.hidden) || l[0]; return a ? a.ko : null; };
+const abilityOf = dex => { if (isQuick()) return null; const l = (DEX[dex] && DEX[dex].abilities) || []; const a = l.find(x => !x.hidden) || l[0]; return a ? a.ko : null; };
 const abText = name => (ABIL[name] ? ABIL[name].rule : '');
 
 // 상대의 '틀깨기'가 무시하는 방어형 특성

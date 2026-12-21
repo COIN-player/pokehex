@@ -9,9 +9,10 @@ const CFG = {
   OBSTACLE_PCT: 0.09, // 나무·바위 등 지나갈 수 없는 지형지물이 놓일 확률(칸당)
   MOVE_POINTS: 5,    // 턴당 기본 이동력 (+ 스피드 등급)
   LEVEL: 50,
-  BASE_ACC: 75,      // 기준 명중률(%)
+  BASE_ACC: 80,      // 기준 명중률(%)
   DMG_SCALE: 0.6,   // 피해 = 위력 × 0.6 × 자속(1.5) × 상성 (밸런스 조정용). HP가 2배이므로 아이템·고정피해도 2배
-  FIXED_MULT: 2,    // 고정 피해 기술(지구던지기, 용의분노 등) 배율
+  FIXED_MULT: 1.2,  // HP_SCALE 에 맞춰 60%
+  HP_SCALE: 0.6,    // 고정 피해 기술(지구던지기, 용의분노 등) 배율
   ITEM_RANGE: 1,     // 아이템 사용 가능 거리 (자신 포함)
 };
 
@@ -64,7 +65,7 @@ const typeMult = (atkType, defTypes) => defTypes.reduce((m, t) => m * ((CHART[at
 // ---------- 기술 정보 ----------
 const SHAPE_KO = { line: '직선', cone: '부채꼴', circle: '원형', self: '자신' };
 // 접촉기: 원래 사거리 1 직선 공격 기술. 이 게임에서는 '돌진' — 직선 3칸 안의 첫 상대 앞까지 대시한 뒤 공격한다.
-const CONTACT_RANGE = 3;
+const CONTACT_RANGE = 2;   // 돌진 사거리 (맞은 상대는 1칸 밀려난다: 거점에서 밀어낼 수 있다)
 for (const m of Object.values(MOVES)) {
   if (m.shape === 'line' && m.range === 1 && m.cls !== 'status') { m.contact = true; m.range = CONTACT_RANGE; }
 }
@@ -93,6 +94,7 @@ function moveSummary(m) {
 }
 function fxText(m) {
   const f = m.fx || {}, t = [];
+  if (m.contact) t.push('넉백 1칸');
   if (f.fixed) t.push(f.fixed === 'level' ? '레벨 고정 피해' : f.fixed === 'half' ? '현재 HP 절반 피해' : `${f.fixed} 고정 피해`);
   if (f.ohko) t.push('일격필살');
   if (f.hits) t.push(`${f.hits[0]}~${f.hits[1]}회 연속`);
@@ -109,7 +111,7 @@ function fxText(m) {
 // 진화 단계별 체력: 최종 단계 100% / 최종까지 1번 남음 70% / 2번 남음 50% (10 단위 반올림)
 const HP_BY_STEPS = [1, 0.7, 0.5];
 const stepsToFinal = dex => { const e = evolutionsOf(dex); return e.length ? 1 + Math.max(...e.map(stepsToFinal)) : 0; };
-const hpOf = dex => Math.round(window.BG[dex].hp * HP_BY_STEPS[Math.min(2, stepsToFinal(dex))] / 10) * 10;
+const hpOf = dex => Math.round(Math.round(window.BG[dex].hp * HP_BY_STEPS[Math.min(2, stepsToFinal(dex))] / 10) * 10 * CFG.HP_SCALE / 5) * 5;
 function makeStats(dex) {
   const b = window.BG[dex];
   return { hp: hpOf(dex), atk: b.attack, def: b.defense, spe: b.speed };
@@ -241,7 +243,7 @@ function slotAllows(slot, mv) {
 
 // ---------- 아이템 ----------
 const ITEMS = {
-  'potion': { ko: '상처약', desc: 'HP 60 회복', heal: 60 },
+  'potion': { ko: '상처약', desc: 'HP 35 회복', heal: 35 },
   'evolution-stone': { ko: '진화의 돌', desc: '진화할 수 있는 포켓몬을 진화시킴', evolve: true },
   'full-heal': { ko: '만병통치제', desc: '상태이상 회복', cure: true },
   'speed-up': { ko: '스피드업', desc: '스피드 등급 +1 (1회용)', buff: ['spe', 1] },
@@ -254,13 +256,16 @@ const newBag = (n = 0) => Object.fromEntries(Object.keys(ITEMS).map(k => [k, n])
 const EXP = window.EXPLORE;  // data/explore.js: 시작 포켓몬, 기본 단계 포켓몬, 진화 표
 // 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
 const TOOL_D6 = ['potion', 'evolution-stone', 'full-heal', 'speed-up', 'attack-up', 'defense-up'];
+// 퀵모드 도구 d6: 1·2 상처약 / 3·4 진화의 돌 / 5 공격업 / 6 방어업
+const QUICK_TOOL_D6 = ['potion', 'potion', 'evolution-stone', 'evolution-stone', 'attack-up', 'defense-up'];
+const toolOfD6 = d6 => (isQuick() ? QUICK_TOOL_D6 : TOOL_D6)[d6 - 1];
 const evolutionsOf = dex => EXP.evoTo[dex] || [];
 // ---------- 메가진화: 진화의 돌로만. 일반 진화 표와 따로 둔다 (HP·자동 진화에 영향 없음) ----------
 const megaOf = dex => SPECIAL.megaOf[dex] || [];
-// ---------- 이브이: 첫 진화는 시간이 지나면 무작위로, 그 뒤 진화의 돌로 형태 변경(바꿀 때마다 HP +50, 공·방·스 중 하나 +1) ----------
+// ---------- 이브이: 첫 진화는 시간이 지나면 무작위로, 그 뒤 진화의 돌로 형태 변경(바꿀 때마다 HP +30, 공·방·스 중 하나 +1) ----------
 const EEVEE = 133;
 const isEeveelution = dex => evolutionsOf(EEVEE).includes(+dex);
-const EEVEE_HP_STEP = 50;
+const EEVEE_HP_STEP = 30;
 const eeveeHp = (dex, changes) => hpOf(dex) + EEVEE_HP_STEP * changes;   // 그 형태의 원래 HP + 형태를 바꾼 횟수 × 50
 const stoneTargets = dex => {
   if (+dex === EEVEE) return [];
@@ -282,15 +287,27 @@ function shuffle(a) {
 
 // ---------- 지형 ----------
 const tileCount = radius => 3 * radius * (radius + 1) + 1;
-function makeBoard(radius, blocks) {
+// 퀵모드인가 (게임 화면에만 SETUP 이 있다. 인쇄 시트는 항상 전략모드)
+const isQuick = () => typeof SETUP !== 'undefined' && SETUP.variant === 'quick';
+// 점령 거점: 라운드가 끝날 때 위에 서 있는 팀이 점수(pts)를 얻고, 서 있는 포켓몬은 턴 시작 때 효과를 받는다.
+const POINT_DEFS = [
+  { id: 'altar', ko: '힘의 제단', icon: '⭐', dq: 0, dr: 0, pts: 2, text: '점수 2점 · 서 있는 포켓몬은 턴 시작 시 공격 +1단계' },
+  { id: 'spring', ko: '회복의 샘', icon: '💧', dq: 2, dr: -1, pts: 1, text: '점수 1점 · 서 있는 포켓몬은 턴 시작 시 최대 HP의 1/8 회복' },
+  { id: 'depot', ko: '도구 보급소', icon: '📦', dq: -1, dr: -1, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 도구 1개(d6) 획득' },
+  { id: 'tutor', ko: '기술 보급소', icon: '📚', dq: -1, dr: 2, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 속성 주사위로 기술 카드 3장 중 1장을 점령한 포켓몬이 배운다' },
+];   // 제단은 중앙, 나머지 셋은 두 팀 꼭짓점에서 똑같이 먼 방향(120° 간격)에 둔다
+const SCORE_WIN = 10;   // 먼저 이 점수에 닿으면 승리 (상대를 모두 쓰러뜨려도 승리)
+function makeBoard(radius, blocks, obstacles = true) {
   const tiles = new Map();
   for (let q = -radius; q <= radius; q++)
     for (let r = Math.max(-radius, -q - radius); r <= Math.min(radius, -q + radius); r++)
       tiles.set(key(q, r), { q, r, h: 0 });
   const list = [...tiles.values()];
-  const u = t => t.q + t.r / 2;
-  const sorted = list.slice().sort((a, b) => u(a) - u(b) || a.r - b.r);
-  const zoneL = sorted.slice(0, 12), zoneR = sorted.slice(-12);
+  // 시작 위치: 육각형 맵의 꼭짓점 6곳을 두 팀이 번갈아 갖는다 (둘레를 돌면 파랑·빨강이 교대)
+  const R = radius;
+  const corners = [[[-R, 0], [R, -R], [0, R]], [[R, 0], [0, -R], [-R, R]]].map(l => l.map(([q, r]) => tiles.get(key(q, r))));
+  const around = cs => [...cs, ...list.filter(t => !cs.includes(t) && cs.some(c => hexDist(c, t) <= 1))];
+  const zoneL = around(corners[0]), zoneR = around(corners[1]);
   const fixed = new Set([...zoneL, ...zoneR].map(t => key(t.q, t.r)));
   const cands = list.filter(t => !fixed.has(key(t.q, t.r)));
   // 포켓몬 게임의 필드처럼 이어지는 지형: 부드러운 노이즈로 언덕·산맥을 만들고,
@@ -321,11 +338,18 @@ function makeBoard(radius, blocks) {
     if (!ch) break;
   }  // 지형지물(나무·바위): 무작위 칸에 놓이고 지나갈 수 없다. 시작 지역은 비워 두고, 막힌 칸이 길을 끊으면 그 지형지물을 치운다.
   for (const tl of cands) {
+    if (!obstacles) { tl.h = 0; continue; }   // 퀵모드: 평지 (시작 지역은 원래 높이 0)
     if (Math.random() >= CFG.OBSTACLE_PCT) continue;
     const rockP = tl.h >= 3 ? 0.9 : tl.h === 2 ? 0.55 : 0.2;
     tl.obs = Math.random() < rockP ? 'rock' : 'tree';
   }
-  const board = { radius, tiles, zoneL, zoneR };
+  const board = { radius, tiles, zoneL, zoneR, corners };
+  // 점령 거점 3곳 (전략모드): 중앙과, 양쪽 꼭짓점 사이의 두 곳. 지형지물은 치워 둔다.
+  if (obstacles) {
+    const d = Math.max(1, Math.round(radius / 4));
+    board.points = POINT_DEFS.map(p => ({ ...p, q: p.dq * d, r: p.dr * d })).filter(p => tiles.has(key(p.q, p.r)));
+    for (const p of board.points) { const tl = tiles.get(key(p.q, p.r)); tl.obs = null; neighbors(board, tl).forEach(n => { n.obs = null; }); }
+  } else board.points = [];
   for (let it = 0; it < 60; it++) {
     const seen = reachSet(board, zoneL[0]);
     const lost = list.filter(tl => !tl.obs && !seen.has(key(tl.q, tl.r)));

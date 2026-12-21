@@ -202,9 +202,9 @@ const Cards = (() => {
     const el = $id('hand'); if (!el || !G) return;
     const act = G.turn && G.turn.unit;
     const row = team => {
-      const us = G.units.filter(u => u.team === team);
-      return `<div class="hteam" style="--tc:${TEAM_COLOR[team]}"><div class="hlabel">${TEAM_NAME[team]} · 보유 카드 ${us.filter(u => u.alive).length}/6</div><div class="hcards">${
-        us.map(u => cd.pokemon(u.dex, { unit: u, mini: true, cls: (u === act ? 'active ' : '') + (u.waitFor && u.alive ? 'waiting' : '') })).join('') || '<span class="hempty">카드 없음</span>'}</div></div>`;
+      const us = G.units.filter(u => u.team === team).concat(G.bench ? G.bench[team] : [], (G.fallen || []).filter(u => u.team === team));
+      return `<div class="hteam" style="--tc:${TEAM_COLOR[team]}"><div class="hlabel">${TEAM_NAME[team]} · ${G.kos ? `출전 ${us.filter(u => u.alive && !u.benched).length} · 대기 ${G.bench[team].length} · 처치 ${G.kos[team]}/${Math.min(QUICK.koWin, G.partySize[1 - team])}` : `보유 카드 ${us.filter(u => u.alive).length}/6`}</div><div class="hcards">${
+        us.map(u => cd.pokemon(u.dex, { unit: u, mini: true, cls: (u === act ? 'active ' : '') + ((u.waitFor || u.benched) && u.alive ? 'waiting' : '') })).join('') || '<span class="hempty">카드 없음</span>'}</div></div>`;
     };
     el.innerHTML = row(0) + row(1);
   };

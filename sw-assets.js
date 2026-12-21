@@ -1,4 +1,4 @@
-﻿self.CACHE_VERSION = 'pkhex-20261218014347';
+﻿self.CACHE_VERSION = 'pkhex-20261221222922';
 self.ASSETS = [
 "index.html",
 "style.css",
@@ -13,6 +13,7 @@ self.ASSETS = [
 "js/events.js",
 "js/fx.js",
 "js/game.js",
+"js/quick.js",
 "js/rules.js",
 "js/scene.js",
 "js/settings.js",

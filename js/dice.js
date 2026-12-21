@@ -80,7 +80,7 @@ const DiceFx = (() => {
   // 포켓몬 조우 판정 d6: need 이하면 만난다 (확률 need/6)
   fx.catch = (d6, need, ok, who) => fx.big({ kind: 'catch', set: FACES.d6, final: pad('d6', d6), title: `${who || ''} — 조우 판정 (d6 ≤ ${need})`, result: `d6 = ${d6} → ${ok ? '야생 포켓몬 조우!' : '놓쳤다…'}` });
   // 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
-  fx.tool = (d6, itemKo, who) => fx.big({ kind: 'tool', set: FACES.tool, final: pad('tool', d6), title: `${who || ''} — 도구 주사위 (d6)`, result: `d6 = ${d6} → ${itemKo}` });
+  fx.tool = (d6, itemKo, who) => fx.big({ kind: 'tool', set: FACES.tool, final: pad('tool', isQuick() ? TOOL_D6.indexOf(toolOfD6(d6)) + 1 : d6), title: `${who || ''} — 도구 주사위 (d6)`, result: `d6 = ${d6} → ${itemKo}` });
   // 명중 주사위를 직접 굴릴 때 (설정에서 '명중 주사위' 자동 굴리기를 끈 경우)
   fx.hitRoll = (v, need, who) => fx.big({ kind: 'hit', set: FACES.d20, final: pad('d20', v), title: `${who} — 명중 주사위 (d20 ≤ ${need})`, result: `d20 = ${v} → ${v <= need ? '명중!' : '빗나감…'}`, hold: 500 });
   // 판정 d20: need 이하가 나오면 성공 (확률 = need × 5%)

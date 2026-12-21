@@ -12,9 +12,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=1218014207">
-<link rel="stylesheet" href="css/scene.css?v=1218014207">
-<link rel="stylesheet" href="css/fx.css?v=1218014207">
+<link rel="stylesheet" href="style.css?v=1221222634">
+<link rel="stylesheet" href="css/scene.css?v=1221222634">
+<link rel="stylesheet" href="css/fx.css?v=1221222634">
 </head>
 <body>
 
@@ -24,17 +24,22 @@
   <div class="opts">
     <label>맵 크기(중심에서 가장자리까지 칸 수) <input id="radius" type="range" min="4" max="21"> <b id="radiusV"></b></label>
     <label>높이 블록 수 <input id="blocks" type="range" min="0" max="400"> <b id="blocksV"></b> <small id="tilesV"></small></label>
-    <label>규칙 <select id="rule"><option value="explore">탐험 (속성 주사위로 시작 1마리, 탐험으로 성장)</option><option value="free">자유 편성 (6마리 직접 구성)</option></select></label>
+    <label>게임 방식 <select id="variant"><option value="strategy">전략모드 (모든 규칙)</option><option value="quick">퀵모드 (가볍게)</option></select></label>
+    <label>규칙 <select id="rule"><option value="explore">탐험 (속성 주사위로 3마리, 탐험으로 성장)</option><option value="free">자유 편성 (6마리 직접 구성)</option></select></label>
     <label>모드 <select id="mode"><option value="ai">1P vs 컴퓨터</option><option value="hot">2인 번갈아 플레이</option><option value="cvc">컴퓨터 vs 컴퓨터 (관전·시뮬레이션)</option></select></label>
     <label><input id="ff" type="checkbox"> 아군 피해(광역 공격이 아군도 맞힘)</label>
     <button id="startBtn" class="start">전투 시작</button> <span id="startHint" class="warn"></span>
   </div>
+  <div id="quickInfo" class="rules hidden">
+    <b>퀵모드</b> · <b>6마리 파티, 3마리 출전</b>: 탐험 규칙은 두 플레이어가 번갈아 속성 주사위(d20)를 굴려 그 속성에서 무작위로 6마리씩(중복 없음, 먼저 나온 3마리가 출전), 자유 편성은 고른 순서대로 앞 3마리가 출전 · 포켓몬은 턴마다 <b>이동 · 공격</b>만 하고, 플레이어는 라운드마다 <b>교체 · 도구 얻기 · 기술 얻기</b> 중 하나를 1회 (아무 포켓몬의 턴에 사용) · 시작 위치는 맵의 꼭짓점 6곳을 두 팀이 번갈아 사용 · 쓰러지면 차례가 끝날 때 대기 포켓몬을 골라 자기 꼭짓점 3곳 중 원하는 곳에 내보냄 · 교체해 들어온 포켓몬은 다음 라운드부터 행동 · <b>먼저 4마리를 쓰러뜨리면 승리</b> ·
+    특성 없음 · 평지(높이·나무·바위 없음) · 맵 8칸 · 상태이상은 잠듦·마비·화상 · 도구 d6: 1·2 상처약, 3·4 진화의 돌, 5 공격업, 6 방어업 · 진화는 필드에 3라운드 있으면 자동
+  </div>
   <div id="exploreInfo" class="rules">
-    <b>탐험 규칙</b> · 시작: 각 플레이어가 속성 주사위(d20)를 굴려 나온 속성의 시작 포켓몬 1마리로 시작 · 턴마다 <b>공격 · 포켓몬 탐험 · 도구 얻기 · 기술 얻기</b> 중 하나 ·
-    <b>포켓몬 탐험</b>: 팀의 살아 있는 첫 포켓몬은 d6이 <b>(6 − 보유 포켓몬 수) 이하</b>면 속성 주사위로 새 포켓몬 획득(쓰러진 포켓몬 포함 최대 6마리), 나머지 포켓몬은 대신 <b>특수 이벤트 카드</b> 1장 ·
+    <b>탐험 규칙</b> · 시작: 두 플레이어가 번갈아 속성 주사위(d20)를 굴려 그 속성에서 무작위 후보 3마리 중 1마리씩 골라(중복 없음) 맵의 꼭짓점 6곳에서 시작 · 포켓몬은 턴마다 <b>이동 · 공격</b>만 하고, 플레이어는 라운드마다 <b>포켓몬 탐험 · 도구 얻기 · 기술 얻기</b> 중 하나를 1회 (아무 포켓몬의 턴에 사용, 그 포켓몬의 남은 이동력이 절반) · <b>점령 거점</b> 4곳(⭐힘의 제단 2점·공격 +1단계 / 💧회복의 샘 1점·HP 1/8 회복 / 📦도구 보급소 1점·도구 획득 / 📚기술 보급소 1점·기술 3장 중 1장 습득): 라운드가 끝날 때 서 있는 팀이 점수를 얻고 <b>10점</b>이면 승리 · 시작 포켓몬마다 속성 주사위로 <b>기술 카드 3장 중 1장</b>을 배움 · 포켓몬이 쓰러지면 쓰러진 쪽이 <b>좋은 이벤트 카드</b> 1장을 뽑음 · 돌진(접촉) 기술은 사거리 2에 <b>넉백 1칸</b> ·
+    <b>포켓몬 탐험</b>: d6이 <b>(6 − 보유 포켓몬 수) 이하</b>면 속성 주사위로 새 포켓몬 획득(쓰러진 포켓몬 포함 최대 6마리), 더 데려올 수 없으면 대신 <b>특수 이벤트 카드</b> 1장 ·
     <b>도구 얻기</b>(도구 d6) · <b>기술 얻기</b>(속성 주사위 d20 → 기술 카드): 모든 포켓몬이 가능 ·
     속성 주사위(d20): 1~18 타입, 19 다시 굴리기, 20 타입 선택 ·
-    도구 d6: 1 상처약 · 2 진화의 돌 · 3 만병통치제 · 4 스피드업 · 5 공격업 · 6 방어업 (스피드/공격/방어업은 1회용 +1등급, 도구 사용은 행동을 소모하지 않음) · 포켓몬 카드는 진화 전 포켓몬만, 같은 계열은 한 번만 얻을 수 있음 · <b>진화 단계별 HP</b>: 최종 100% · 그 전 단계 70% · 두 단계 전 50% · <b>자동 진화</b>: 필드에 3라운드 이상 있었던 포켓몬은 라운드가 시작될 때 자동으로 진화(진화 후 다시 3라운드, 진화 형태가 여럿이면 선택) · <b>이브이</b>: 3라운드 뒤 무작위로 진화, 진화한 뒤에는 진화의 돌로 형태를 바꿀 때마다 최대 HP +50 (새 형태의 원래 HP 에 더함)과 공격·방어·스피드 중 하나 +1
+    도구 d6: 1 상처약 · 2 진화의 돌 · 3 만병통치제 · 4 스피드업 · 5 공격업 · 6 방어업 (스피드/공격/방어업은 1회용 +1등급, 도구 사용은 행동을 소모하지 않음) · 포켓몬 카드는 진화 전 포켓몬만, 같은 계열은 한 번만 얻을 수 있음 · <b>진화 단계별 HP</b>: 최종 100% · 그 전 단계 70% · 두 단계 전 50% · <b>자동 진화</b>: 필드에 3라운드 이상 있었던 포켓몬은 라운드가 시작될 때 자동으로 진화(진화 후 다시 3라운드, 진화 형태가 여럿이면 선택) · <b>이브이</b>: 3라운드 뒤 무작위로 진화, 진화한 뒤에는 진화의 돌로 형태를 바꿀 때마다 최대 HP +30 (새 형태의 원래 HP 에 더함)과 공격·방어·스피드 중 하나 +1
   </div>
   <div class="rules" id="slotInfo">
     기술 슬롯: <span class="sl sl-attack">공격</span>×2 · <span class="sl sl-status">변화</span>×2 (기술을 바꿔도 슬롯 종류는 유지됩니다) · <b>진화 단계별 HP</b>: 3단 진화 50% → 70% → 100% · 2단 진화 70% → 100%
@@ -70,7 +75,7 @@
     <aside>
       <div id="active"></div>
       <div class="actions">
-        <button id="bMove">이동</button><button id="bAtk">공격</button><button id="bExploreP">포켓몬 탐험</button><button id="bExploreT">도구 얻기</button><button id="bExploreM">기술 얻기</button><button id="bItem">도구</button><button id="bEnd">턴 종료</button><button id="bCancel" title="선택한 기술/도구 취소 (Esc, 우클릭)">취소</button>
+        <button id="bMove">이동</button><button id="bAtk">공격</button><button id="bExploreP">포켓몬 탐험</button><button id="bSwap" class="hidden">교체</button><button id="bExploreT">도구 얻기</button><button id="bExploreM">기술 얻기</button><button id="bItem">도구</button><button id="bEnd">턴 종료</button><button id="bCancel" title="선택한 기술/도구 취소 (Esc, 우클릭)">취소</button>
       </div>
       <div id="hint" class="hint"></div>
       <div id="bags" class="hint"></div>
@@ -83,26 +88,27 @@
   <div id="hand"></div>
 </section>
 
-<script src="data/game_data.js?v=1218014207"></script>
-<script src="data/bg_pokemon.js?v=1218014207"></script>
-<script src="data/explore.js?v=1218014207"></script>
-<script src="data/special.js?v=1218014207"></script>
- <script src="js/sound.js?v=1218014207"></script>
-<script src="js/settings.js?v=1218014207"></script>
-<script src="js/rules.js?v=1218014207"></script>
-<script src="js/dice.js?v=1218014207"></script>
-<script src="js/fx.js?v=1218014207"></script>
-<script src="data/abilities.js?v=1218014207"></script>
-<script src="js/abilities.js?v=1218014207"></script>
-<script src="js/scene.js?v=1218014207"></script>
-<script src="js/events.js?v=1218014207"></script>
-<script src="js/showdown-anims.js?v=1218014207"></script>
-<script src="js/showdown-player.js?v=1218014207"></script>
-<script src="js/battle.js?v=1218014207"></script>
-<script src="js/cards.js?v=1218014207"></script>
-<script src="js/game.js?v=1218014207"></script>
-<script src="js/ai.js?v=1218014207"></script>
-<script src="js/sound-hooks.js?v=1218014207"></script>
+<script src="data/game_data.js?v=1221222634"></script>
+<script src="data/bg_pokemon.js?v=1221222634"></script>
+<script src="data/explore.js?v=1221222634"></script>
+<script src="data/special.js?v=1221222634"></script>
+ <script src="js/sound.js?v=1221222634"></script>
+<script src="js/settings.js?v=1221222634"></script>
+<script src="js/rules.js?v=1221222634"></script>
+<script src="js/dice.js?v=1221222634"></script>
+<script src="js/fx.js?v=1221222634"></script>
+<script src="data/abilities.js?v=1221222634"></script>
+<script src="js/abilities.js?v=1221222634"></script>
+<script src="js/scene.js?v=1221222634"></script>
+<script src="js/events.js?v=1221222634"></script>
+<script src="js/showdown-anims.js?v=1221222634"></script>
+<script src="js/showdown-player.js?v=1221222634"></script>
+<script src="js/battle.js?v=1221222634"></script>
+<script src="js/cards.js?v=1221222634"></script>
+<script src="js/game.js?v=1221222634"></script>
+<script src="js/quick.js?v=1221222634"></script>
+<script src="js/ai.js?v=1221222634"></script>
+<script src="js/sound-hooks.js?v=1221222634"></script>
 <script>
 // 오프라인 실행(PWA): https 주소나 ?sw 를 붙인 localhost 에서만 서비스워커를 등록한다 (개발 중 캐시 방지)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || (location.hostname === 'localhost' && /[?&]sw\b/.test(location.search)))) {

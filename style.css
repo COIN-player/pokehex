@@ -283,3 +283,7 @@ body { overscroll-behavior: none; }
 
 .gtop #speed { flex: none; font-size: 13px; min-height: 30px; }
 .gtop #speed.hidden { display: none; }
+
+.actions button.hidden, #quickInfo.hidden, .opts label.hidden { display: none; }
+body.quick .pc-ab { display: none; }
+body.quick .legend { display: none; }

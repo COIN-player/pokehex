@@ -1,4 +1,20 @@
 // 간단한 컴퓨터 상대: 이동 가능한 모든 칸 × 모든 기술 × 조준 방향을 평가해 가장 좋은 행동을 고른다.
+// 거점 담당 배정: 우리 팀이 점령하지 못한 거점마다, 가장 가까운 (거점을 지키지 않는) 아군 한 마리를 보낸다. u 가 맡은 거점이 없으면 null.
+function aiPointGoal(u) {
+  if (!G.points.length) return null;
+  const free = G.units.filter(x => x.alive && x.team === u.team && !(pointAt(x.q, x.r) && pointOwner(pointAt(x.q, x.r)) === x.team));
+  const open = G.points.filter(p => pointOwner(p) !== u.team);
+  const pairs = [];
+  for (const x of free) for (const p of open) pairs.push([hexDist(x, p) - p.pts, x, p]);
+  pairs.sort((a, b) => a[0] - b[0]);
+  const usedU = new Set(), usedP = new Set();
+  for (const [, x, p] of pairs) {
+    if (usedU.has(x) || usedP.has(p)) continue;
+    usedU.add(x); usedP.add(p);
+    if (x === u) return p;
+  }
+  return null;
+}
 function aiAims(pos, mv) {
   if (!needsAim(mv)) return [null];
   if (mv.shape === 'circle') return circleCenters(G.board, pos, mv).map(t => ({ q: t.q, r: t.r }));
@@ -86,12 +102,18 @@ async function runAI(u, id) {
   }
   if (!ok()) return;
 
+  // 퀵모드: HP 가 얼마 안 남았으면 가끔 교체한다
+  if (isQuick() && !teamActed(u.team) && u.hp / u.stats.hp < 0.25 && benchOf(u.team).some(b => b.hp / b.stats.hp > 0.6) && Math.random() < 0.4) return swapOut();
+
   // 2) 공격 계획
   const reach = reachable(G.board, G.units, u, G.turn.moveLeft);
   const positions = [...reach.keys()].map(k => [k, G.board.tiles.get(k)]);
   let plan = aiBestAttack(u, positions);
   const usedItem = false;
 
+  // 거점 위에 서 있으면 웬만해선 자리를 지킨다 (큰 이득이 있는 공격일 때만 떠난다)
+  const onPoint = G.points.length && (() => { const p = pointAt(u.q, u.r); return p && pointOwner(p) === u.team; })();
+  if (onPoint && plan.tile !== key(u.q, u.r) && plan.score <= 8) plan = aiBestAttack(u, [[key(u.q, u.r), G.board.tiles.get(key(u.q, u.r))]]);
   if (plan.score > 3) {
     const cur = key(u.q, u.r);
     const walking = plan.tile !== cur && doMove(u, plan.tile);
@@ -100,8 +122,11 @@ async function runAI(u, id) {
   } else {
     // 적에게 접근 (높은 지형 선호)
     let bestK = null, bestV = 1e9;
+    const goal = onPoint ? null : aiPointGoal(u);   // 맡은 거점이 있으면 그쪽으로, 없으면 적에게 접근
     for (const [k, pos] of positions) {
-      const v = nearestEnemyDist(u, pos) * 10 - pos.h * 2 + reach.get(k).cost * 0.1;
+      if (onPoint && k !== key(u.q, u.r)) continue;
+      const v = goal ? hexDist(pos, goal) * 10 + nearestEnemyDist(u, pos) * 0.5 - pos.h * 0.5 + reach.get(k).cost * 0.1
+        : nearestEnemyDist(u, pos) * 10 - pos.h * 2 + reach.get(k).cost * 0.1;
       if (v < bestV) { bestV = v; bestK = k; }
     }
     const walking = bestK && bestK !== key(u.q, u.r) && doMove(u, bestK);
@@ -116,12 +141,14 @@ async function runAI(u, id) {
   if (plan.score > 3) {
     await resolveMove(u, plan.idx, plan.aim);
     await sleep(500);
-  } else if (!G.turn.acted) {
-    // 칠 상대가 없으면 탐험 (행동 1회). 권한이 있으면 주로 포켓몬을, 없으면 주로 도구·기술을 찾는다.
-    const pk = canExplore(u) ? canFindPokemon(u.team) && Math.random() < 0.7 : Math.random() < 0.3;
-    await explore(u, pk ? 'pokemon' : Math.random() < 0.5 ? 'tool' : 'move');
-    await sleep(900);
   }
   if (!ok()) return;
+  if (!teamActed(u.team)) {
+    // 플레이어 행동(라운드당 1회): 새 동료를 데려올 수 있으면 주로 포켓몬을, 아니면 도구·기술을 찾는다.
+    const pk = isQuick() ? false : canExplore(u) ? Math.random() < 0.7 : Math.random() < 0.3;
+    await explore(u, pk ? 'pokemon' : Math.random() < 0.5 ? 'tool' : 'move');
+    await sleep(900);
+    if (!ok()) return;
+  }
   endTurn();
 }
