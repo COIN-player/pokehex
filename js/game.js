@@ -330,13 +330,19 @@ async function scorePoints() {   // 라운드가 끝날 때: 거점 위에 서 �
     }
   }
   log(`점수 ${G.score[0]} : ${G.score[1]} (목표 ${SCORE_WIN}점)`, 'info');
-  const [a, b] = G.score;
-  if ((a >= SCORE_WIN || b >= SCORE_WIN) && a !== b) {
-    const win = a > b ? 0 : 1;
-    G.over = true; log(`${TEAM_NAME[win]} 승리! (점령 점수)`, 'round');
-    setTimeout(() => { $('#overlayText').textContent = `${TEAM_NAME[win]} 승리! (${G.round}라운드 · 점령 점수 ${a} : ${b})`; Sfx.play('victory'); $('#overlay').classList.remove('hidden'); }, 600);
-  }
+  finishByScore();
 }
+// 점수가 목표에 닿았으면 게임을 끝낸다 (둘 다 닿았고 같으면 계속)
+function finishByScore() {
+  const [a, b] = G.score;
+  if (G.over || !G.points.length || (a < SCORE_WIN && b < SCORE_WIN) || a === b) return false;
+  const win = a > b ? 0 : 1;
+  G.over = true; log(`${TEAM_NAME[win]} 승리! (점수)`, 'round');
+  setTimeout(() => { $('#overlayText').textContent = `${TEAM_NAME[win]} 승리! (${G.round}라운드 · 점수 ${a} : ${b})`; Sfx.play('victory'); $('#overlay').classList.remove('hidden'); }, 600);
+  return true;
+}
+// 포켓몬을 쓰러뜨렸을 때의 점수: 최종 진화(메가 포함)는 2점, 그 밖에는 1점
+const koPoints = u => (stepsToFinal(u.dex) === 0 || isMega(u.dex) ? 2 : 1);
 function pointTurnStart(u) {   // 거점 위에서 턴을 시작하면 효과를 받는다
   const p = G.points.length && pointAt(u.q, u.r); if (!p) return;
   if (p.id === 'altar') { log(`⭐ ${u.ko}은(는) 힘의 제단의 기운을 받았다!`, 'good'); applyStage(u, 'atk', 1); }
@@ -578,8 +584,10 @@ function checkFaints() {
       u.hp = 0; u.alive = false; log(`${u.ko}은(는) 쓰러졌다!`, 'faint'); Fx.faint(u);
       if (G.kos) G.kos[1 - u.team]++;
       if (!isQuick()) G.faintDraws[u.team]++;   // 쓰러진 쪽은 이번 턴이 끝날 때 이벤트 카드를 뽑는다
+      if (G.points.length) { const kp = koPoints(u); G.score[1 - u.team] += kp; log(`${TEAM_NAME[1 - u.team]} +${kp}점 (${u.ko} 쓰러뜨림) · 점수 ${G.score[0]} : ${G.score[1]}`, 'good'); }
     }
   }
+  if (finishByScore()) return;
   for (const t of [0, 1]) {
     const koWin = G.kos && G.kos[1 - t] >= Math.min(QUICK.koWin, G.partySize[t]);
     if (koWin || (alive(t).length === 0 && !benchOf(t).length)) {
@@ -618,6 +626,9 @@ function hitTarget(user, t, mv) {
       }
     }
     total = Math.min(total, t.hp);
+    if (D === '옹골참' && t.hp === t.stats.hp && total >= t.hp) {   // HP가 가득이면 한 번에 쓰러지지 않고 HP 6이 남는다
+      total = t.hp - Math.min(6, t.hp - 1); abShow(t, D); log(`${t.ko}은(는) 「옹골참」으로 버텼다!`, 'good');
+    }
     t.hp -= total;
     let msg = `${t.ko}에게 ${total} 피해`;
     if (n > 1) msg += ` (${n}회)`;

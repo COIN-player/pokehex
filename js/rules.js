@@ -266,7 +266,7 @@ const megaOf = dex => SPECIAL.megaOf[dex] || [];
 const EEVEE = 133;
 const isEeveelution = dex => evolutionsOf(EEVEE).includes(+dex);
 const EEVEE_HP_STEP = 30;
-const eeveeHp = (dex, changes) => hpOf(dex) + EEVEE_HP_STEP * changes;   // 그 형태의 원래 HP + 형태를 바꾼 횟수 × 50
+const eeveeHp = (dex, changes) => hpOf(dex) + EEVEE_HP_STEP * changes;   // 그 형태의 원래 HP + 형태를 바꾼 횟수 × EEVEE_HP_STEP(30)
 const stoneTargets = dex => {
   if (+dex === EEVEE) return [];
   if (isEeveelution(dex)) return evolutionsOf(EEVEE).filter(id => id !== +dex);
@@ -296,7 +296,7 @@ const POINT_DEFS = [
   { id: 'depot', ko: '도구 보급소', icon: '📦', dq: -1, dr: -1, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 도구 1개(d6) 획득' },
   { id: 'tutor', ko: '기술 보급소', icon: '📚', dq: -1, dr: 2, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 속성 주사위로 기술 카드 3장 중 1장을 점령한 포켓몬이 배운다' },
 ];   // 제단은 중앙, 나머지 셋은 두 팀 꼭짓점에서 똑같이 먼 방향(120° 간격)에 둔다
-const SCORE_WIN = 10;   // 먼저 이 점수에 닿으면 승리 (상대를 모두 쓰러뜨려도 승리)
+const SCORE_WIN = 15;   // 먼저 이 점수에 닿으면 승리 (거점 점령 + 포켓몬을 쓰러뜨린 점수, 상대를 모두 쓰러뜨려도 승리)
 function makeBoard(radius, blocks, obstacles = true) {
   const tiles = new Map();
   for (let q = -radius; q <= radius; q++)
@@ -435,7 +435,14 @@ function losClear(board, a, b) {
 }
 
 // aim: 직선/부채꼴 = 방향 index, 원형 = {q,r}
+// 「짓궂은마음」: 변화 기술의 사거리 +1. pos 가 포켓몬이 아니라 칸이면(컴퓨터의 계산) 지금 턴인 포켓몬을 기준으로 한다.
+function rangeBonusMove(pos, mv) {
+  if (mv.cls !== 'status' || mv.shape === 'self' || typeof ab !== 'function') return mv;
+  const u = pos && pos.stats ? pos : (typeof G !== 'undefined' && G && G.turn ? G.turn.unit : null);
+  return u && ab(u) === '짓궂은마음' ? { ...mv, range: mv.range + 1 } : mv;
+}
 function areaTiles(board, pos, mv, aim) {
+  mv = rangeBonusMove(pos, mv);
   const me = board.tiles.get(key(pos.q, pos.r));
   const out = [];
   if (mv.shape === 'self') return [me];
@@ -478,6 +485,7 @@ function areaTiles(board, pos, mv, aim) {
 }
 // 조준 가능한 원형 중심 후보
 function circleCenters(board, pos, mv) {
+  mv = rangeBonusMove(pos, mv);
   const me = board.tiles.get(key(pos.q, pos.r));
   return [...board.tiles.values()].filter(t => { const d = hexDist(me, t); return d >= 1 && d <= effRange(mv, me.h, t.h) && !t.obs && losClear(board, me, t); });
 }
@@ -553,7 +561,10 @@ function hitChance(att, def, mv) {
   if (mv.acc == null) return 1;
   if (typeof abHit === 'function') { const h = abHit(att, def, mv); if (h.sure) return 1; var accD = h.acc, evaD = h.eva; } else { var accD = att.stages.acc || 0, evaD = def.stages.eva || 0; }
   const base = mv.fx && mv.fx.ohko ? snap5(mv.acc) : CFG.BASE_ACC;
-  const p = base - ctrlPenalty(mv) + GRADE_PCT * (effAttack(att) - effDefense(def)) + GRADE_PCT * (accD - evaD);
+  // 「천진」: 상대의 공격·방어 등급 변화를 계산에서 무시한다
+  const aGrade = typeof ab === 'function' && ab(def, att) === '천진' ? att.stats.atk : effAttack(att);
+  const dGrade = typeof ab === 'function' && ab(att, def) === '천진' ? def.stats.def : effDefense(def);
+  const p = base - ctrlPenalty(mv) + GRADE_PCT * (aGrade - dGrade) + GRADE_PCT * (accD - evaD);
   return Math.max(5, Math.min(100, snap5(p))) / 100;
 }
 

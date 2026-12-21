@@ -1,4 +1,4 @@
-﻿self.CACHE_VERSION = 'pkhex-20261221222922';
+﻿self.CACHE_VERSION = 'pkhex-20261221230252';
 self.ASSETS = [
 "index.html",
 "style.css",
