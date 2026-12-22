@@ -23,6 +23,8 @@ h1 { margin: 0; } h1 small { font-size: 14px; color: #8d97bb; }
 .slot { display: flex; gap: 6px; margin: 3px 0; align-items: center; } .slot select { flex: 1; min-width: 0; font-size: 13px; }
 .sl { display: inline-block; min-width: 38px; text-align: center; font-size: 12px; padding: 2px 6px; border-radius: 4px; color: #fff; }
 .sl-attack { background: #c2410c; } .sl-status { background: #0e7490; } .sl-free { background: #6d28d9; }
+.tchip .ti, .ti { width: 1.25em !important; height: 1.25em !important; vertical-align: -.25em; margin-right: 2px; image-rendering: auto !important; display: inline-block !important; }   /* 패널의 '.xxx img' 규칙(스프라이트 64px)보다 우선 */
+.tic { display: inline-block; width: 15px; height: 15px; vertical-align: -3px; margin-right: 3px; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; filter: drop-shadow(0 0 1px #000a); }
 .tchip { display: inline-block; font-size: 11px; color: #fff; padding: 1px 6px; border-radius: 8px; margin-right: 3px; text-shadow: 0 1px 1px #0006; }
 .addbtn { width: 100%; padding: 14px; border-style: dashed; }
 .modal { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; z-index: 10; }

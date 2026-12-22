@@ -38,8 +38,13 @@ function dirToward(user, t) {
 }
 
 // ---------- 타입 ----------
+// 타입 표시: 공식 타입 문양(images/types/<type>.png, 흰 문양). 칩은 색 바탕 위에 흰 문양, 기술 버튼 등은 문양에만 색을 입힌다.
+const typeIcon = t => `<img class="ti" src="images/types/${t}.png" alt="">`;
+const typeIconColored = t => `<i class="tic" style="--m:url(images/types/${t}.png);background:${TYPE_COLOR[t]}"></i>`;
+const typeChip = (t, label) => `<span class="tchip" style="background:${TYPE_COLOR[t]}">${typeIcon(t)}${label || TYPE_KO[t]}</span>`;
 const TYPE_KO = { normal: '노말', fire: '불꽃', water: '물', electric: '전기', grass: '풀', ice: '얼음', fighting: '격투', poison: '독', ground: '땅', flying: '비행', psychic: '에스퍼', bug: '벌레', rock: '바위', ghost: '고스트', dragon: '드래곤', dark: '악', steel: '강철', fairy: '페어리' };
-const TYPE_COLOR = { normal: '#a8a77a', fire: '#ee8130', water: '#6390f0', electric: '#f7d02c', grass: '#7ac74c', ice: '#96d9d6', fighting: '#c22e28', poison: '#a33ea1', ground: '#e2bf65', flying: '#a98ff3', psychic: '#f95587', bug: '#a6b91a', rock: '#b6a136', ghost: '#735797', dragon: '#6f35fc', dark: '#705746', steel: '#b7b7ce', fairy: '#d685ad' };
+// 공식 타입 색 (게임 타입 아이콘에서 읽은 값: tools/type_colors.json 과 동일)
+const TYPE_COLOR = { normal: '#9fa19f', fire: '#e62829', water: '#2980ef', electric: '#fac000', grass: '#3fa129', ice: '#3fd8ff', fighting: '#ff8000', poison: '#9040cc', ground: '#915121', flying: '#81b9ef', psychic: '#ef4179', bug: '#94a219', rock: '#b2a981', ghost: '#734173', dragon: '#5261de', dark: '#524142', steel: '#60a1b8', fairy: '#ef71ef' };
 const CHART = {
   normal: { rock: .5, steel: .5, ghost: 0 },
   fire: { fire: .5, water: .5, grass: 2, ice: 2, bug: 2, rock: .5, dragon: .5, steel: 2 },

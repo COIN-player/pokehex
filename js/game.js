@@ -59,7 +59,7 @@ function renderSetup() {
     SETUP.teams[t].forEach((m, i) => {
       const d = DEX[m.dex];
       html += `<div class="mcard"><div class="mhead"><img src="${spr(d.id)}"><div><b>#${String(d.id).padStart(3, '0')} ${d.ko}</b>
-        <div>${d.types.map(x => `<span class="tchip" style="background:${TYPE_COLOR[x]}">${TYPE_KO[x]}</span>`).join('')}</div></div>
+        <div>${d.types.map(x => typeChip(x)).join('')}</div></div>
         <div class="mbtn"><button data-act="change" data-t="${t}" data-i="${i}">교체</button><button data-act="del" data-t="${t}" data-i="${i}">제거</button></div></div>
         <div class="stline">HP ${hpOf(d.id)} · 공격 ${sg(BG[d.id].attack)} · 방어 ${sg(BG[d.id].defense)} · 스피드 ${sg(BG[d.id].speed)} (이동 ${CFG.MOVE_POINTS + BG[d.id].speed})</div>`;
       for (let s = 0; s < SLOT_KIND.length; s++) {
@@ -1281,7 +1281,7 @@ function unitCard(u, detailed) {
   const hpR = u.hp / u.stats.hp, A = ab(u);
   const st = (n, v) => `<span class="us"><i>${n}</i><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${sg(v)}</b></span>`;
   return `<div class="ucard" data-uid="${u.id}" title="클릭: 상세 데이터" style="cursor:pointer"><img src="${spr(u.dex)}"><div class="ub">
-    <div class="un"><b style="color:${TEAM_COLOR[u.team]}">${u.ko}</b> ${u.types.map(x => `<span class="tchip" style="background:${TYPE_COLOR[x]}">${TYPE_KO[x]}</span>`).join('')}</div>
+    <div class="un"><b style="color:${TEAM_COLOR[u.team]}">${u.ko}</b> ${u.types.map(x => typeChip(x)).join('')}</div>
     <div class="hpline"><div class="hpbar"><i style="width:${hpR * 100}%;background:${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"></i></div><span class="hpt">HP ${u.hp}/${u.stats.hp}</span></div>
     <div class="uab">${A ? `특성 <b title="${abText(A)}">${A}</b>` : ''}</div>
     <div class="ustats">${st('공격', effAttack(u))}${st('방어', effDefense(u))}${st('스피드', effSpeed(u))}</div>
@@ -1313,7 +1313,7 @@ function renderPanel() {
     sub = unitMoves(u).map((slot, i) => {
       const m = mvOf(slot), off = slot.pp <= 0;
       return `<button class="mv ${UI.move === i ? 'on' : ''}" data-i="${i}" ${off ? 'disabled' : ''} style="border-left:6px solid ${TYPE_COLOR[m.type]}" title="꾹 누르면 상세 정보">
-        <span class="mk">${i + 1}</span><b>${m.ko}</b> <span class="mt">${CLS_KO[m.cls]}${m.power ? ' ' + m.power : ''}</span><span class="pp">PP ${slot.virtual ? '∞' : slot.pp}</span>
+        <span class="mk">${i + 1}</span>${typeIconColored(m.type)}<b>${m.ko}</b> <span class="mt">${CLS_KO[m.cls]}${m.power ? ' ' + m.power : ''}</span><span class="pp">PP ${slot.virtual ? '∞' : slot.pp}</span>
         <small>${moveRangeText(m)}${fxText(m) ? ' · ' + fxText(m) : ''}</small></button>`;
     }).join('');
     if (UI.move != null && curMove() && !needsAim(curMove())) sub += `<button id="bUse" class="use">사용!</button>`;
@@ -1463,7 +1463,7 @@ function moveDetailHtml(m, slot, u) {
   const f = m.fx || {}, extra = [];
   if (f.ailment) extra.push(`${ST_KO[f.ailment]} (${f.ailChance}%)`);
   if (f.stats) extra.push(f.stats.map(([s, c]) => `${STAT_KO[s]} ${c > 0 ? '+' : ''}${c}`).join(', ') + (f.statTarget === 'self' ? ' (자신)' : ' (상대)') + (f.statChance && f.statChance < 100 ? ` ${f.statChance}%` : ''));
-  return `<div class="mvd-h" style="border-color:${TYPE_COLOR[m.type]}"><b>${m.ko}</b><span class="tchip" style="background:${TYPE_COLOR[m.type]}">${TYPE_KO[m.type]}</span><span class="tchip" style="background:#475569">${CLS_KO[m.cls]}</span></div>
+  return `<div class="mvd-h" style="border-color:${TYPE_COLOR[m.type]}"><b>${m.ko}</b>${typeChip(m.type)}<span class="tchip" style="background:#475569">${CLS_KO[m.cls]}</span></div>
     <table>${row('위력', m.power ? m.power + (stab ? ' <small>(자속 보정 ×1.5)</small>' : '') : m.fx && (m.fx.fixed || m.fx.ohko) ? '고정 효과' : '—')}
     ${row('명중', acc)}${row('급소율', Math.round(crit * 100) + '%')}${row('PP', slot ? (slot.virtual ? '∞' : `${slot.pp} / ${m.pp}`) : m.pp)}
     ${row('범위', `${moveRangeText(m)}<br><small>${SH[m.shape] || ''}</small>`)}

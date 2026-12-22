@@ -9,7 +9,7 @@ const Cards = (() => {
     const a = TYPE_COLOR[types[0]], b = TYPE_COLOR[types[1] || types[0]];
     return `--c1:${a};--c2:${b}`;
   };
-  const chips = types => types.map(x => `<span class="tchip" style="background:${TYPE_COLOR[x]}">${TYPE_KO[x]}</span>`).join('');
+  const chips = types => types.map(x => typeChip(x)).join('');
 
   // ---- 기술 범위 미니 육각 도표 (오른쪽 방향으로 쐈을 때의 모습) ----
   function hexDiagram(mv) {
@@ -154,7 +154,7 @@ const Cards = (() => {
   const matchups = types => {
     const b = { 4: [], 2: [], 0.5: [], 0.25: [], 0: [] };
     TYPE_DIE.forEach(t => { const m = typeMult(t, types); if (b[m]) b[m].push(t); });
-    const row = (label, k, cls) => (b[k].length ? `<div class="mu ${cls}"><b>${label}</b>${b[k].map(t => `<span class="tchip" style="background:${TYPE_COLOR[t]}">${TYPE_KO[t]}</span>`).join('')}</div>` : '');
+    const row = (label, k, cls) => (b[k].length ? `<div class="mu ${cls}"><b>${label}</b>${b[k].map(t => typeChip(t)).join('')}</div>` : '');
     return row('×4', 4, 'w') + row('×2', 2, 'w') + row('×½', 0.5, 'r') + row('×¼', 0.25, 'r') + row('무효', 0, 'n') || '<div class="mu">특별한 상성 없음</div>';
   };
   // 상세 데이터 패널 (웹 버전): 카드를 클릭하면 열린다
