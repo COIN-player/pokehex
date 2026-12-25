@@ -183,6 +183,7 @@ async function startGame() {
     bags: free ? [newBag(2), newBag(2)] : [newBag(0), newBag(0)], ff: SETUP.ff,
     mdecks: {}, mdiscard: {}, pdecks: {}, drawnP: new Set(),
     points: board.points || [], score: [0, 0], faintDraws: [0, 0],
+    tokens: quick ? null : [0, 0], relic: quick ? null : { q: 0, r: 0, carrier: null, away: false }, stats: { drops: 0, pickups: [0, 0], delivers: [0, 0], cmds: {} },
   };
   UI.mode = 'idle'; UI.move = null; UI.item = null;
   $('#log').innerHTML = '';
@@ -305,7 +306,7 @@ const alive = team => G.units.filter(u => u.alive && (team == null || u.team ===
 // 탐험 권한: 팀에서 살아 있는 첫 포켓몬(시작 포켓몬이 쓰러지면 그다음 포켓몬). 나머지는 탐험 대신 특수 이벤트 카드를 뽑는다.
 const explorerOf = team => G.units.find(x => x.team === team && x.alive);
 const canExplore = u => canFindPokemon(u.team);   // 새 동료를 더 데려올 수 있으면 포켓몬 탐험, 아니면 이벤트 카드
-const teamActed = team => !G.teamActed || G.teamActed[team];
+const teamActed = team => (isQuick() ? !G.teamActed || G.teamActed[team] : !!(G.turn && G.turn.cmd) || G.tokens[team] < 1);
 const unitAt = (q, r) => G.units.find(u => u.alive && u.q === q && u.r === r);
 
 const EVOLVE_ROUNDS = 3;   // 필드 위에 이 라운드 수 이상 있었던 포켓몬은 자동으로 진화한다
@@ -345,8 +346,7 @@ function finishByScore() {
 const koPoints = u => (stepsToFinal(u.dex) === 0 || isMega(u.dex) ? 2 : 1);
 function pointTurnStart(u) {   // 거점 위에서 턴을 시작하면 효과를 받는다
   const p = G.points.length && pointAt(u.q, u.r); if (!p) return;
-  if (p.id === 'altar') { log(`⭐ ${u.ko}은(는) 힘의 제단의 기운을 받았다!`, 'good'); applyStage(u, 'atk', 1); }
-  else if (p.id === 'spring') { log(`💧 ${u.ko}은(는) 회복의 샘에서 쉬었다.`, 'good'); heal(u, Math.max(1, Math.round(u.stats.hp / 8))); }
+  if (p.id === 'spring') { log(`💧 ${u.ko}은(는) 회복의 샘에서 쉬었다.`, 'good'); heal(u, Math.max(1, Math.round(u.stats.hp / 8))); }
 }
 
 function startRound() {
@@ -360,7 +360,8 @@ function startRound() {
 function beginRound() {
   const my = G;
   G.round++;
-  G.teamActed = [false, false];   // 플레이어 행동(탐험·교체)은 팀마다 라운드당 1회
+  G.teamActed = [false, false];   // 퀵모드: 플레이어 행동은 팀마다 라운드당 1회 (전략모드는 작전 토큰)
+  tacticsRound();
   G.order = rollOrder();
   G.idx = -1;
   abRoundStart();
@@ -433,7 +434,8 @@ function nextTurn() {
   abTurnStart(u);
   pointTurnStart(u);
   if (isHuman(u)) { Sfx.play('turn'); Sfx.cry(u.dex, .15); }
-  const mp = movePoints(u);
+  u.brace = false;
+  const mp = Math.max(1, movePoints(u) - (isCarrier(u) ? TACTICS.relicSlow : 0));
   G.turn = { unit: u, moveLeft: mp, moveMax: mp, acted: false, skipped: false, ended: false, id: G.turnId };
   UI.mode = 'move'; UI.move = null; UI.item = null;
   centerOn(u);
@@ -449,6 +451,8 @@ function nextTurn() {
   }
   if (u.cnf > 0) { u.cnf--; if (u.cnf === 0) log(`${u.ko}의 혼란이 풀렸다.`, 'good'); }
   if (skip) { G.turn.skipped = true; G.turn.moveLeft = 0; G.turn.acted = true; UI.mode = 'idle'; }
+  relicAfterMove(u);
+  if (G.over) return renderAll();
   renderAll();
   if (skip) { const id = G.turnId; sleep(1000).then(() => G && G.turnId === id && endTurn()); return; }
   if (!isHuman(u)) runAI(u, G.turnId);
@@ -483,6 +487,7 @@ function doMove(u, k) {
   const path = [];   // 지나가는 칸 (출발 칸 → 도착 칸)
   for (let c = k; c; c = reach.all.get(c).prev) path.unshift(G.board.tiles.get(c));
   u.q = t.q; u.r = t.r; G.turn.moveLeft -= r.cost;
+  relicAfterMove(u);
   return walk(u, path);   // 걷는 모션이 끝나면 resolve
 }
 
@@ -581,7 +586,7 @@ function heal(u, n) {
 function checkFaints() {
   for (const u of G.units) {
     if (u.alive && u.hp <= 0) {
-      u.hp = 0; u.alive = false; log(`${u.ko}은(는) 쓰러졌다!`, 'faint'); Fx.faint(u);
+      u.hp = 0; u.alive = false; relicDrop(u, '쓰러지며'); log(`${u.ko}은(는) 쓰러졌다!`, 'faint'); Fx.faint(u);
       if (G.kos) G.kos[1 - u.team]++;
       if (!isQuick()) G.faintDraws[u.team]++;   // 쓰러진 쪽은 이번 턴이 끝날 때 이벤트 카드를 뽑는다
       if (G.points.length) { const kp = koPoints(u); G.score[1 - u.team] += kp; log(`${TEAM_NAME[1 - u.team]} +${kp}점 (${u.ko} 쓰러뜨림) · 점수 ${G.score[0]} : ${G.score[1]}`, 'good'); }
@@ -625,6 +630,7 @@ function hitTarget(user, t, mv) {
         if (r.bonus) dice.push(r.bonus.face === '0' ? '0' : `${r.bonus.face}${Math.abs(r.bonus.delta)}(d20=${r.bonus.d20})`);
       }
     }
+    if (t.brace) total = Math.max(1, Math.round(total * (1 - TACTICS.braceCut)));
     total = Math.min(total, t.hp);
     if (D === '옹골참' && t.hp === t.stats.hp && total >= t.hp) {   // HP가 가득이면 한 번에 쓰러지지 않고 HP 6이 남는다
       total = t.hp - Math.min(6, t.hp - 1); abShow(t, D); log(`${t.ko}은(는) 「옹골참」으로 버텼다!`, 'good');
@@ -671,9 +677,11 @@ function hitTarget(user, t, mv) {
 }
 // 넉백: 공격자에서 멀어지는 방향으로 1칸. 뒤가 막혀 있으면(지형지물·다른 포켓몬·맵 끝) 밀려나지 않는다.
 function knockback(user, t) {
+  if (t.brace) { log(`${t.ko}은(는) 버티고 있어 밀려나지 않았다.`); return; }
   const d = dirToward(user, t); if (d == null) return;
   const nq = t.q + DIRS[d][0], nr = t.r + DIRS[d][1], tile = G.board.tiles.get(key(nq, nr));
   if (!tile || tile.obs || unitAt(nq, nr)) { log(`${t.ko}은(는) 뒤가 막혀 밀려나지 않았다.`); return; }
+  relicDrop(t, '밀려나며');
   t.q = nq; t.r = nr; log(`💥 ${t.ko}은(는) 1칸 밀려났다!`, 'move'); float(t, '넉백', 'st');
 }
 async function resolveMove(user, idx, aim) {
@@ -700,6 +708,7 @@ async function resolveMove(user, idx, aim) {
       if (dest) {
         const from = G.board.tiles.get(key(user.q, user.r));
         user.q = dest.q; user.r = dest.r;
+        relicAfterMove(user);
         log(`${user.ko}은(는) ${tg.ko} 앞으로 돌진했다!`, 'move');
         renderAll();
         if (typeof Fx.dash === 'function') await Fx.dash(from, dest);
@@ -825,10 +834,10 @@ const canFindPokemon = team => G.units.filter(x => x.team === team).length < 6 &
 async function explore(u, mode = 'tool') {
   if (G.busy || teamActed(u.team) || G.over) return;
   const main = canExplore(u);
-  G.busy = true; G.teamActed[u.team] = true; UI.mode = 'idle';
-  if (!isQuick() && G.turn.unit === u && G.turn.moveLeft > 0) {   // 전략모드: 플레이어 행동의 대가로 이 포켓몬의 남은 이동력이 절반이 된다
-    const left = Math.floor(G.turn.moveLeft / 2); log(`${u.ko}의 남은 이동력 ${G.turn.moveLeft} → ${left}`, 'info'); G.turn.moveLeft = left;
-  }
+  const cmd = mode === 'pokemon' ? (main ? 'pokemon' : 'event') : mode;
+  if (!isQuick() && !canCmd(u, cmd)) return;
+  G.busy = true; UI.mode = 'idle';
+  if (isQuick()) G.teamActed[u.team] = true; else { payCmd(u, cmd); G.stats.cmds[cmd] = (G.stats.cmds[cmd] || 0) + 1; }
   renderAll();
   const my = G;
   try {
@@ -936,15 +945,15 @@ async function explorePokemon(u) {
   if (owned >= 6) return log('쓰러진 포켓몬을 포함해 이미 6마리라서 새 포켓몬을 데려올 수 없다.');
   const valid = new Set(TYPE_DIE.filter(pokemonLeft));
   if (!valid.size) return log('더 이상 만날 포켓몬이 없다.');
-  // 포켓몬이 걸려도 d6을 한 번 더 굴려 (6 − 보유 수) 이하가 나와야 만난다: 확률 (6 − 보유 수) / 6
-  const need = 6 - owned;
-  let d6 = rnd(1, 6), got = d6 <= need;
-  DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]);
+  // 조우 판정은 살아 있는 포켓몬 수로: 3마리 이하 무조건 성공, 4마리 → d6 4 이하(67%), 5마리 → 2 이하(33%). 6마리 제한에는 쓰러진 포켓몬도 센다
+  const living = alive(u.team).length, need = Math.min(6, (6 - living) * 2), sure = need >= 6;
+  let d6 = rnd(1, 6), got = sure || d6 <= need;
+  if (!sure) { DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]); }
   if (!got && ab(u) === '발광') {   // 탐험 d6를 한 번 다시 굴릴 수 있다
     const redo = isHumanTeam(u.team) ? (await askChoice('「발광」으로 조우 주사위를 다시 굴릴까요?', [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : true;
     if (redo) { abShow(u, '발광'); d6 = rnd(1, 6); got = d6 <= need; DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]); }
   }
-  log(`🎲 조우 판정 d6=${d6} (쓰러진 포켓몬 포함 보유 ${owned}마리 → ${need} 이하, ${Math.round(need / 6 * 100)}%) → ${got ? '성공!' : '실패…'}`, got ? 'good' : 'info');
+  log(sure ? `🧭 살아 있는 포켓몬이 ${living}마리라서 탐험 성공!` : `🎲 조우 판정 d6=${d6} (살아 있는 포켓몬 ${living}마리 → ${need} 이하, ${Math.round(need / 6 * 100)}%) → ${got ? '성공!' : '실패…'}`, got ? 'good' : 'info');
   if (!got) { await Scene.note('앗… 인기척에 놀라 도망쳐 버렸다!'); return; }
   const type = await rollTypeD20(u.team, valid, u);
   const tile = freeTileNear(u);
@@ -1170,6 +1179,11 @@ function renderBoard() {
       if (!unitAt(t.q, t.r)) s += `<text x="${cx}" y="${cy + 8}" text-anchor="middle" font-size="24" style="pointer-events:none">${pt.icon}</text>`;
       else s += `<text x="${cx + 24}" y="${cy - 12}" text-anchor="middle" font-size="16" style="pointer-events:none">${pt.icon}</text>`;
     }
+    if (G.relic && !G.relic.away) {
+      const c = G.relic.carrier;
+      if (c && canDeliver(c.team, t, c)) s += `<polygon points="${pts}" fill="${TEAM_COLOR[c.team]}" fill-opacity=".16" style="pointer-events:none"/>`;
+      if (!c && t.q === G.relic.q && t.r === G.relic.r) s += `<polygon points="${pts}" fill="#f59e0b" fill-opacity=".25" stroke="#f59e0b" stroke-width="3.5" style="pointer-events:none"/><text x="${unitAt(t.q, t.r) ? cx + 24 : cx}" y="${cy + 8}" text-anchor="middle" font-size="24" style="pointer-events:none">${RELIC_ICON}</text>`;
+    }
     if (t.h) s += `<text class="hnum" x="${cx}" y="${cy + 4}">${t.h}</text>`;
     s += `<polygon class="hl" id="hl_${t.q}_${t.r}" data-k="${k}" points="${pts}"/>`;
     const u = unitAt(t.q, t.r);
@@ -1183,6 +1197,8 @@ function renderBoard() {
         <rect x="${cx - 19}" y="${by - 1}" width="${38 * hpR}" height="4" rx="1.5" fill="${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"/>
         ${u.status ? `<text class="badge" x="${cx + 22}" y="${by + 6}">${ST_KO[u.status]}</text>` : ''}
         ${u.cnf > 0 ? `<text class="badge" x="${cx + 22}" y="${by + 18}">혼란</text>` : ''}
+        ${isCarrier(u) ? `<text x="${cx - 24}" y="${by + 14}" text-anchor="middle" font-size="20">${RELIC_ICON}</text>` : ''}
+        ${u.brace ? `<text x="${cx - 24}" y="${by + 34}" text-anchor="middle" font-size="16">🛡</text>` : ''}
       </g>`;
     }
     s += `</g>`;
@@ -1293,15 +1309,18 @@ function renderPanel() {
   $('#round').title = G.points.map(p => `${p.icon} ${p.ko}: ${p.text}`).join('\n');
   $('#order').innerHTML = G.order.map((x, i) => x.benched ? '' : `<span class="oi ${i === G.idx ? 'cur' : ''} ${!x.alive ? 'dead' : i < G.idx || x.waitFor ? 'done' : ''}" style="border-color:${TEAM_COLOR[x.team]}" title="${x.ko} (클릭: 상세 데이터)" data-uid="${x.id}"><img src="${spr(x.dex)}"></span>`).join('');
   $('#active').innerHTML = unitCard(u, true) +
-    `<div class="mpline">이동력 <b>${t.moveLeft}</b>/${t.moveMax} · 공격 <b>${t.acted ? '사용함' : '가능'}</b> · 우리 팀 행동 <b>${teamActed(u.team) ? '사용함' : '가능'}</b></div>`;
+    `<div class="mpline">이동력 <b>${t.moveLeft}</b>/${t.moveMax} · 공격 <b>${t.acted ? '사용함' : '가능'}</b> · ${isQuick() ? `우리 팀 행동 <b>${teamActed(u.team) ? '사용함' : '가능'}</b>` : `작전 토큰 <b>${G.tokens[u.team]}</b>개${t.cmd ? ' (이번 턴 명령함)' : ''}`}</div>`;
   const dis = !human || G.busy;
   const bm = $('#bMove'), ba = $('#bAtk'), bi = $('#bItem'), be = $('#bEnd');
   const bagTotal = Object.values(G.bags[u.team]).reduce((a, b) => a + b, 0);
   bm.disabled = dis || t.moveLeft <= 0; ba.disabled = dis || t.acted;
   const ce = canExplore(u), bp = $('#bExploreP'), bxt = $('#bExploreT'), bxm = $('#bExploreM');
   bp.textContent = ce ? '포켓몬 탐험' : '이벤트 탐험'; bp.title = ce ? '' : '더 데려올 포켓몬이 없어 특수 이벤트 카드를 얻습니다';
-  bp.disabled = dis || teamActed(u.team); bxt.disabled = bxm.disabled = dis || teamActed(u.team);
-  bp.title += (isQuick() ? '' : ' (사용하면 이 포켓몬의 남은 이동력이 절반)'); bxt.title = bxm.title = isQuick() ? '' : '사용하면 이 포켓몬의 남은 이동력이 절반';
+  bp.disabled = dis || (isQuick() ? teamActed(u.team) : !canCmd(u, ce ? 'pokemon' : 'event')); bxt.disabled = bxm.disabled = dis || (isQuick() ? teamActed(u.team) : !canCmd(u, 'tool'));
+  if (!isQuick()) { bp.textContent = `${ce ? '탐험' : '이벤트'} (${TACTICS.cost[ce ? 'pokemon' : 'event']})`; }
+  bxt.textContent = '도구 얻기' + (isQuick() ? '' : ' (1)'); bxm.textContent = '기술 얻기' + (isQuick() ? '' : ' (1)');
+  for (const [sel, id] of [['#bCharge', 'charge'], ['#bBrace', 'brace'], ['#bRecall', 'recall']]) { const b = $(sel); b.classList.toggle('hidden', isQuick()); b.disabled = dis || !canCmd(u, id); }
+  bp.title += (isQuick() ? '' : ' (작전 토큰 사용, 턴당 명령 1개)'); bxt.title = bxm.title = isQuick() ? '' : '작전 토큰 1개 사용';
   bi.disabled = dis || bagTotal <= 0; be.disabled = dis;
   const bs = $('#bSwap'); bp.classList.toggle('hidden', isQuick()); bs.classList.toggle('hidden', !isQuick());
   bs.disabled = dis || teamActed(u.team) || !benchOf(u.team).length;
@@ -1338,14 +1357,14 @@ function guideSteps() {
   else {
     if (t.moveLeft > 0) can.push(`이동 가능 (이동력 ${t.moveLeft})`);
     if (!t.acted) can.push('공격 1회 가능');
-    if (!teamActed(u.team)) can.push(isQuick() ? '플레이어 행동(교체 · 도구 얻기 · 기술 얻기) 이번 라운드 1회 가능' : '플레이어 행동(포켓몬 탐험 · 도구 얻기 · 기술 얻기) 이번 라운드 1회 가능');
+    if (!teamActed(u.team)) can.push(isQuick() ? '플레이어 행동(교체 · 도구 얻기 · 기술 얻기) 이번 라운드 1회 가능' : `작전 토큰 ${G.tokens[u.team]}개: 턴당 명령 1개 (탐험 · 도구 · 기술 · 돌격 · 버티기 · 귀환)`);
     if (Object.values(G.bags[u.team]).some(n => n > 0)) can.push('도구 사용 가능 (행동 소모 없음)');
     can.push('끝나면 「턴 종료」');
   }
   const touch = !!UI.touch || matchMedia('(pointer: coarse)').matches;
   return [
-    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '포켓몬은 이동 / 공격만. 플레이어 행동은 라운드당 1회: 포켓몬 탐험(새 동료, 불가하면 이벤트 카드) / 도구 얻기 / 기술 얻기 (퀵모드는 교체) · 도구 사용 / 턴 종료 / 취소' },
-    ...(G && G.points.length ? [{ sel: '#round', ico: '⭐', title: '점령 거점', see: G.points.map(p => `${p.icon} ${p.ko}: ${p.text}`).join(' / ') + ` · 라운드가 끝날 때 거점 위에 있는 팀이 점수를 얻고, ${SCORE_WIN}점에 먼저 닿으면 승리`, do: '포켓몬을 거점 위로 이동시켜 점령하세요. 점령 중인 팀의 색으로 테두리가 바뀝니다' }] : []),
+    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '포켓몬은 이동 / 공격. 팀 명령은 작전 토큰으로 턴당 1개: 탐험 / 도구 / 기술 / 돌격 / 버티기 / 귀환 (퀵모드는 라운드당 1회 교체 · 도구 · 기술) · 도구 사용 / 턴 종료 / 취소' },
+    ...(G && G.points.length ? [{ sel: '#round', ico: '⭐', title: '점령 거점', see: G.points.map(p => `${p.icon} ${p.ko}: ${p.text}`).join(' / ') + ` · 라운드가 끝날 때 거점 위에 있는 팀이 점수를 얻고, 중앙의 🏺 유물을 내가 점령 중인 거점 옆으로 가져오면 3점. ${SCORE_WIN}점에 먼저 닿으면 승리`, do: '포켓몬을 거점 위로 이동시켜 점령하세요. 점령 중인 팀의 색으로 테두리가 바뀝니다' }] : []),
     { sel: '#order', ico: '🔢', title: '행동 순서', see: '이번 라운드에 행동할 포켓몬 순서 (노랑 테두리 = 지금 차례)', do: touch ? '아이콘을 탭하면 포켓몬 상세' : '아이콘을 클릭하면 포켓몬 상세' },
     { sel: '#active', ico: '🐾', title: '지금 차례인 포켓몬', see: '타입 · HP · 특성 · 공격 / 방어 / 스피드 · 남은 이동력과 행동', do: '카드를 누르면 상세 데이터' },
     { sel: '#svg', ico: '🗺️', title: '맵', see: '지형 색 = 높이 (0~4) · 🌲나무·바위는 이동·공격이 막힘 · 머리 위 HP 바', do: touch ? '한 손가락으로 끌어 이동 · 두 손가락으로 확대/축소 · 파란 칸 탭 = 이동' : '드래그로 이동 · 휠로 확대/축소 · 파란 칸 클릭 = 이동' },
@@ -1437,6 +1456,7 @@ function bindGame() {
   $('#bSwap').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) swapOut(); };
   $('#bExploreP').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, 'pokemon'); };
   for (const [id, mode] of [['#bExploreT', 'tool'], ['#bExploreM', 'move']]) $(id).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, mode); };
+  for (const [sel, id] of [['#bCharge', 'charge'], ['#bBrace', 'brace'], ['#bRecall', 'recall']]) $(sel).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) command(G.turn.unit, id); };
   $('#bEnd').onclick = () => { if (!G.busy) endTurn(); };
   $('#bCancel').onclick = () => { UI.hover = null; cancelMode(); };
   $('#sub').addEventListener('click', e => {

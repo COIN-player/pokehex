@@ -1,6 +1,8 @@
 // 헥사 좌표 / 지형 / 범위 / 전투 계산 규칙 (UI 없음)
 const DATA = window.GAMEDATA;
 const MOVES = DATA.moves;
+const POWER_TWEAKS = { 'meteor-assault': 90 };   // 밸런스 조정 (원작 위력: 스타어설트 150)
+for (const [id, p] of Object.entries(POWER_TWEAKS)) if (MOVES[id]) MOVES[id].power = p;
 const DEX = {};
 DATA.pokemon.forEach(p => (DEX[p.id] = p));
 
@@ -296,11 +298,10 @@ const tileCount = radius => 3 * radius * (radius + 1) + 1;
 const isQuick = () => typeof SETUP !== 'undefined' && SETUP.variant === 'quick';
 // 점령 거점: 라운드가 끝날 때 위에 서 있는 팀이 점수(pts)를 얻고, 서 있는 포켓몬은 턴 시작 때 효과를 받는다.
 const POINT_DEFS = [
-  { id: 'altar', ko: '힘의 제단', icon: '⭐', dq: 0, dr: 0, pts: 2, text: '점수 2점 · 서 있는 포켓몬은 턴 시작 시 공격 +1단계' },
   { id: 'spring', ko: '회복의 샘', icon: '💧', dq: 2, dr: -1, pts: 1, text: '점수 1점 · 서 있는 포켓몬은 턴 시작 시 최대 HP의 1/8 회복' },
   { id: 'depot', ko: '도구 보급소', icon: '📦', dq: -1, dr: -1, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 도구 1개(d6) 획득' },
   { id: 'tutor', ko: '기술 보급소', icon: '📚', dq: -1, dr: 2, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 속성 주사위로 기술 카드 3장 중 1장을 점령한 포켓몬이 배운다' },
-];   // 제단은 중앙, 나머지 셋은 두 팀 꼭짓점에서 똑같이 먼 방향(120° 간격)에 둔다
+];   // 세 거점은 두 팀 꼭짓점에서 똑같이 먼 방향(120° 간격). 중앙은 유물 자리 (js/tactics.js)
 const SCORE_WIN = 15;   // 먼저 이 점수에 닿으면 승리 (거점 점령 + 포켓몬을 쓰러뜨린 점수, 상대를 모두 쓰러뜨려도 승리)
 function makeBoard(radius, blocks, obstacles = true) {
   const tiles = new Map();
@@ -349,11 +350,11 @@ function makeBoard(radius, blocks, obstacles = true) {
     tl.obs = Math.random() < rockP ? 'rock' : 'tree';
   }
   const board = { radius, tiles, zoneL, zoneR, corners };
-  // 점령 거점 3곳 (전략모드): 중앙과, 양쪽 꼭짓점 사이의 두 곳. 지형지물은 치워 둔다.
+  // 점령 거점 3곳과 중앙의 유물 자리 (전략모드). 지형지물은 치워 둔다.
   if (obstacles) {
     const d = Math.max(1, Math.round(radius / 4));
     board.points = POINT_DEFS.map(p => ({ ...p, q: p.dq * d, r: p.dr * d })).filter(p => tiles.has(key(p.q, p.r)));
-    for (const p of board.points) { const tl = tiles.get(key(p.q, p.r)); tl.obs = null; neighbors(board, tl).forEach(n => { n.obs = null; }); }
+    for (const p of [...board.points, { q: 0, r: 0 }]) { const tl = tiles.get(key(p.q, p.r)); tl.obs = null; neighbors(board, tl).forEach(n => { n.obs = null; }); }
   } else board.points = [];
   for (let it = 0; it < 60; it++) {
     const seen = reachSet(board, zoneL[0]);

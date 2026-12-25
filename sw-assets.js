@@ -1,4 +1,4 @@
-﻿self.CACHE_VERSION = 'pkhex-20261222224446';
+﻿self.CACHE_VERSION = 'pkhex-20261225225446';
 self.ASSETS = [
 "index.html",
 "style.css",
@@ -21,6 +21,7 @@ self.ASSETS = [
 "js/showdown-player.js",
 "js/sound-hooks.js",
 "js/sound.js",
+"js/tactics.js",
 "data/game_data.js",
 "data/bg_pokemon.js",
 "data/explore.js",

@@ -2,7 +2,7 @@
 // 거점 담당 배정: 우리 팀이 점령하지 못한 거점마다, 가장 가까운 (거점을 지키지 않는) 아군 한 마리를 보낸다. u 가 맡은 거점이 없으면 null.
 function aiPointGoal(u) {
   if (!G.points.length) return null;
-  const free = G.units.filter(x => x.alive && x.team === u.team && !(pointAt(x.q, x.r) && pointOwner(pointAt(x.q, x.r)) === x.team));
+  const free = G.units.filter(x => x.alive && x.team === u.team && !isCarrier(x) && !(pointAt(x.q, x.r) && pointOwner(pointAt(x.q, x.r)) === x.team));
   const open = G.points.filter(p => pointOwner(p) !== u.team);
   const pairs = [];
   for (const x of free) for (const p of open) pairs.push([hexDist(x, p) - p.pts, x, p]);
@@ -49,6 +49,8 @@ function aiScore(u, pos, mv, aim) {
     d *= hitChance(u, t, mv);
     let v = Math.min(d, t.hp) / t.stats.hp * 100 + (d >= t.hp ? 40 : 0);
     if (f.ailment && !t.status && f.ailChance) v += f.ailChance / 100 * 8;
+    if (!ally && isCarrier(t)) v += mv.contact ? 60 : 35;   // 유물 운반자를 우선 노린다 (밀어내면 떨어뜨린다)
+    if (!ally && tacticsOn() && G.relic.carrier && G.relic.carrier.team === t.team && pointAt(t.q, t.r)) v += mv.contact ? 40 : 15;   // 배달처를 지키는 상대를 밀어낸다
     s += ally ? -v * 1.4 : v;
   }
   if (f.selfDestruct) s -= 40 + 60 * (u.hp / u.stats.hp);
@@ -105,8 +107,17 @@ async function runAI(u, id) {
   // 퀵모드: HP 가 얼마 안 남았으면 가끔 교체한다
   if (isQuick() && !teamActed(u.team) && u.hp / u.stats.hp < 0.25 && benchOf(u.team).some(b => b.hp / b.stats.hp > 0.6) && Math.random() < 0.4) return swapOut();
 
-  // 2) 공격 계획
-  const reach = reachable(G.board, G.units, u, G.turn.moveLeft);
+  // 유물: 운반/회수가 우선
+  const relic = aiRelicPlan(u);
+  if (!ok()) return;
+  if (relic.go && relic.go !== key(u.q, u.r)) {
+    const w = doMove(u, relic.go);
+    if (w) { await w; await sleep(300); }
+    if (!ok()) return;
+  }
+
+  // 2) 공격 계획 (유물을 옮긴 뒤에는 그 자리에서만)
+  const reach = relic.go ? new Map([[key(u.q, u.r), { cost: 0 }]]) : reachable(G.board, G.units, u, G.turn.moveLeft);
   const positions = [...reach.keys()].map(k => [k, G.board.tiles.get(k)]);
   let plan = aiBestAttack(u, positions);
   const usedItem = false;
@@ -122,7 +133,7 @@ async function runAI(u, id) {
   } else {
     // 적에게 접근 (높은 지형 선호)
     let bestK = null, bestV = 1e9;
-    const goal = onPoint ? null : aiPointGoal(u);   // 맡은 거점이 있으면 그쪽으로, 없으면 적에게 접근
+    const goal = onPoint ? null : relic.goal || aiPointGoal(u);   // 맡은 거점이 있으면 그쪽으로, 없으면 적에게 접근
     for (const [k, pos] of positions) {
       if (onPoint && k !== key(u.q, u.r)) continue;
       const v = goal ? hexDist(pos, goal) * 10 + nearestEnemyDist(u, pos) * 0.5 - pos.h * 0.5 + reach.get(k).cost * 0.1
@@ -143,12 +154,7 @@ async function runAI(u, id) {
     await sleep(500);
   }
   if (!ok()) return;
-  if (!teamActed(u.team)) {
-    // 플레이어 행동(라운드당 1회): 새 동료를 데려올 수 있으면 주로 포켓몬을, 아니면 도구·기술을 찾는다.
-    const pk = isQuick() ? false : canExplore(u) ? Math.random() < 0.7 : Math.random() < 0.3;
-    await explore(u, pk ? 'pokemon' : Math.random() < 0.5 ? 'tool' : 'move');
-    await sleep(900);
-    if (!ok()) return;
-  }
+  if (isQuick() && !teamActed(u.team)) { await explore(u, Math.random() < 0.5 ? 'tool' : 'move'); await sleep(900); if (!ok()) return; }
+  else if (!isQuick()) { await aiCommand(u); await sleep(600); if (!ok()) return; }
   endTurn();
 }

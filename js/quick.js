@@ -40,12 +40,15 @@ async function buildQuickParties(free) {
 // 속성 주사위를 굴려 그 속성 카드 덱에서 무작위로 한 마리 (이미 나온 계열은 다시 나오지 않는다)
 // choose=true (전략모드): 그 속성 덱의 위 3장을 후보로 보여 주고 한 마리를 고른다. 고르지 않은 카드는 덱 맨 아래로 돌아간다.
 async function draftPokemon(team, choose = false) {
-  const my = G, type = await rollTypeD20(team, new Set(TYPE_DIE.filter(pokemonLeft)));
+  const startOk = id => !choose || evolutionsOf(id).length > 0;   // 전략모드의 시작 후보는 진화가 남은 포켓몬만
+  const my = G, type = await rollTypeD20(team, new Set(TYPE_DIE.filter(t => G.pdecks[t].some(id => !G.drawnP.has(id) && startOk(id)))));
   if (G !== my) return null;
-  let dex = drawPokemon(type);
+  const skipped = [];
+  const draw = () => { for (let n = drawPokemon(type); n != null; n = drawPokemon(type)) { if (startOk(n)) return n; skipped.push(n); } return null; };
+  let dex = draw();
   if (choose && dex != null) {
     const cands = [dex];
-    while (cands.length < 3) { const n = drawPokemon(type); if (n == null) break; cands.push(n); }
+    while (cands.length < 3) { const n = draw(); if (n == null) break; cands.push(n); }
     let pick = 0;
     if (cands.length > 1) {
       const sum = id => BG[id].hp + BG[id].attack + BG[id].defense + BG[id].speed;
@@ -64,6 +67,7 @@ async function draftPokemon(team, choose = false) {
     cands.forEach((id, i) => { if (i !== pick) { G.drawnP.delete(id); G.pdecks[type].unshift(id); } });
     dex = cands[pick];
   }
+  skipped.forEach(id => { G.drawnP.delete(id); G.pdecks[type].unshift(id); });   // 건너뛴 포켓몬은 덱 맨 아래로 (탐험으로는 얻을 수 있다)
   log(`${TEAM_NAME[team]}: ${DEX[dex].ko} (${TYPE_KO[type]} 덱)`, 'good');
   return dex;
 }

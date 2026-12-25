@@ -289,3 +289,5 @@ body { overscroll-behavior: none; }
 .actions button.hidden, #quickInfo.hidden, .opts label.hidden { display: none; }
 body.quick .pc-ab { display: none; }
 body.quick .legend { display: none; }
+
+#bExploreP, #bExploreT, #bExploreM { padding-left: 2px; padding-right: 2px; white-space: nowrap; font-size: .9em; }
