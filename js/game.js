@@ -213,9 +213,9 @@ async function startGame() {
       renderBoard(); Cards.renderHand();
       await Cards.reveal({ html: Cards.pokemon(dex, { unit: su }), title: `${TEAM_NAME[team]}의 ${i + 1}번째 포켓몬!`, sub: DEX[dex].ko, color: TEAM_COLOR[team], auto: 1200 });
       if (G !== my) return;
-      // 시작 포켓몬의 기술: 속성 주사위를 굴려 그 속성 기술 카드 3장 중 1장을 배운다
-      log(`${su.ko}이(가) 배울 기술을 찾는다! 속성 주사위를 굴린다.`, 'info');
-      await learnFromTop3(su, await rollTypeD20(team, new Set(TYPE_DIE), su));
+      // 시작 포켓몬의 기술: 속성을 고르고 그 속성 기술 카드 3장 중 1장을 배운다
+      log(`${su.ko}이(가) 배울 기술을 찾는다!`, 'info');
+      await learnFromTop3(su, await chooseMoveType(su));
       if (G !== my) return;
     }
   }
@@ -261,6 +261,22 @@ function drawPokemon(t) {
   const d = G.pdecks[t];
   while (d.length) { const id = d.pop(); if (!G.drawnP.has(id)) { G.drawnP.add(id); return id; } }
   return null;
+}
+
+// ---- 배울 기술의 속성 고르기 (시작 · 기술 얻기 · 기술 보급소 · 기술 교본 공통) ----
+// 사람은 18종 중에서 고르고(덱에 카드가 없는 속성은 비활성), 컴퓨터는 자속 보정을 받는 자기 속성을 고른다.
+async function chooseMoveType(u, title) {
+  const has = t => G.mdecks[t].length + G.mdiscard[t].length > 0;
+  let type;
+  if (isHumanTeam(u.team)) {
+    const i = await askChoice(title || `${u.ko}: 배우고 싶은 기술의 속성을 고르세요`, TYPE_DIE.map(t => ({ label: TYPE_KO[t], color: TYPE_COLOR[t], disabled: !has(t) })), { sub: `${u.ko}의 속성: ${u.types.map(t => TYPE_KO[t]).join(' · ')}` });
+    type = TYPE_DIE[i];
+  } else {
+    const own = u.types.filter(has);
+    type = own.length ? own[rnd(0, own.length - 1)] : TYPE_DIE.find(has) || u.types[0];
+  }
+  log(`${TEAM_NAME[u.team]}: ${u.ko}이(가) 배울 기술의 속성으로 ${TYPE_KO[type]}을(를) 골랐다.`, 'info');
+  return type;
 }
 
 // ---- 속성 주사위 (d20): 1~18 속성, 19 다시 굴리기, 20 속성 선택 ----
@@ -326,7 +342,7 @@ async function scorePoints() {   // 라운드가 끝날 때: 거점 위에 서 �
       log(`📦 ${TEAM_NAME[team]}: 도구 보급소에서 ${ITEMS[item].ko}을(를) 얻었다!`, 'good');
     } else if (p.id === 'tutor') {
       log(`📚 ${TEAM_NAME[team]}: 기술 보급소! ${holder.ko}이(가) 기술을 배울 기회를 얻었다.`, 'good');
-      await learnFromTop3(holder, await rollTypeD20(team, new Set(TYPE_DIE), holder));
+      await learnFromTop3(holder, await chooseMoveType(holder));
       if (G !== my) return;
     }
   }
@@ -652,15 +668,19 @@ function hitTarget(user, t, mv) {
     }
     const grace = U === '하늘의은총' ? 2 : 1;
     const noEffect = D === '인분' || (U === '우격다짐' && (f.ailment || (f.stats && f.statTarget !== 'self')));
+    const selfStats = () => {   // 쓴 쪽의 능력 변화. selfOnce 기술은 여럿을 맞혀도 한 번만
+      if (f.selfOnce) { if (user.selfDropTurn === G.turnId) return; user.selfDropTurn = G.turnId; }
+      f.stats.forEach(([s, c]) => applyStage(user, s, c));
+    };
     if (t.hp > 0) {
       if (!noEffect) {
         if (f.ailment && chance(Math.min(100, f.ailChance * grace), '상태이상')) applyAilment(t, f.ailment, true, user);
-        if (f.stats && chance(Math.min(100, (f.statChance || 100) * grace), '능력 변화')) f.stats.forEach(([s, c]) => applyStage(f.statTarget === 'self' ? user : t, s, c, f.statTarget === 'self' ? null : user));
+        if (f.stats && chance(Math.min(100, (f.statChance || 100) * grace), '능력 변화')) { if (f.statTarget === 'self') selfStats(); else f.stats.forEach(([s, c]) => applyStage(t, s, c, user)); }
       } else {
         if (D === '인분') { log(`${t.ko}의 「인분」으로 추가 효과를 받지 않았다!`, 'good'); abShow(t, D); }
-        if (f.stats && f.statTarget === 'self') f.stats.forEach(([s, c]) => applyStage(user, s, c));
+        if (f.stats && f.statTarget === 'self') selfStats();
       }
-    } else if (f.stats && f.statTarget === 'self') f.stats.forEach(([s, c]) => applyStage(user, s, c));
+    } else if (f.stats && f.statTarget === 'self') selfStats();
     if (mv.contact && t.hp > 0) knockback(user, t);   // 돌진 기술: 맞은 상대는 1칸 밀려난다
     abAfterHit(user, t, mv, total, crits > 0);
   } else {
@@ -827,7 +847,7 @@ async function useItem(user, itemId, target) {
 // 탐험은 공격과 같은 '턴당 1회 행동'이며 두 가지 중 하나를 고른다.
 //  · 포켓몬 탐험(mode='pokemon'): 탐험 권한 포켓몬은 조우 판정 d6, 나머지는 특수 이벤트 카드
 //  · 도구 얻기(mode='tool'): 도구 주사위 d6
-//  · 기술 얻기(mode='move'): 속성 주사위 d20 → 그 속성의 기술 카드
+//  · 기술 얻기(mode='move'): 속성을 골라 → 그 속성의 기술 카드
 // 새 포켓몬을 더 데려올 수 있는가 (쓰러진 포켓몬 포함 6마리 미만 + 카드 덱에 남아 있음)
 const canFindPokemon = team => G.units.filter(x => x.team === team).length < 6 && TYPE_DIE.some(pokemonLeft);
 
@@ -879,7 +899,7 @@ async function exploreTool(u) {
 }
 
 async function exploreMove(u) {
-  const type = await rollTypeD20(u.team, new Set(TYPE_DIE), u);
+  const type = await chooseMoveType(u);
   const id = drawMove(type);
   if (!id) return log('그 속성의 기술 카드가 더 없다.');
   const mv = MOVES[id];
@@ -945,15 +965,15 @@ async function explorePokemon(u) {
   if (owned >= 6) return log('쓰러진 포켓몬을 포함해 이미 6마리라서 새 포켓몬을 데려올 수 없다.');
   const valid = new Set(TYPE_DIE.filter(pokemonLeft));
   if (!valid.size) return log('더 이상 만날 포켓몬이 없다.');
-  // 조우 판정은 살아 있는 포켓몬 수로: 3마리 이하 무조건 성공, 4마리 → d6 4 이하(67%), 5마리 → 2 이하(33%). 6마리 제한에는 쓰러진 포켓몬도 센다
+  // 조우 판정은 살아 있는 포켓몬 수로: 3마리 이하 무조건 성공, 4마리 → d6 3 이상(67%), 5마리 → 5 이상(33%). need = 성공하는 눈의 개수. 6마리 제한에는 쓰러진 포켓몬도 센다
   const living = alive(u.team).length, need = Math.min(6, (6 - living) * 2), sure = need >= 6;
-  let d6 = rnd(1, 6), got = sure || d6 <= need;
+  let d6 = rnd(1, 6), got = sure || d6 >= 7 - need;
   if (!sure) { DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]); }
   if (!got && ab(u) === '발광') {   // 탐험 d6를 한 번 다시 굴릴 수 있다
     const redo = isHumanTeam(u.team) ? (await askChoice('「발광」으로 조우 주사위를 다시 굴릴까요?', [{ label: '그대로 진행' }, { label: '다시 굴리기' }])) === 1 : true;
-    if (redo) { abShow(u, '발광'); d6 = rnd(1, 6); got = d6 <= need; DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]); }
+    if (redo) { abShow(u, '발광'); d6 = rnd(1, 6); got = d6 >= 7 - need; DiceFx.manual = isHumanTeam(u.team); await DiceFx.catch(d6, need, got, TEAM_NAME[u.team]); }
   }
-  log(sure ? `🧭 살아 있는 포켓몬이 ${living}마리라서 탐험 성공!` : `🎲 조우 판정 d6=${d6} (살아 있는 포켓몬 ${living}마리 → ${need} 이하, ${Math.round(need / 6 * 100)}%) → ${got ? '성공!' : '실패…'}`, got ? 'good' : 'info');
+  log(sure ? `🧭 살아 있는 포켓몬이 ${living}마리라서 탐험 성공!` : `🎲 조우 판정 d6=${d6} (살아 있는 포켓몬 ${living}마리 → ${7 - need} 이상, ${Math.round(need / 6 * 100)}%) → ${got ? '성공!' : '실패…'}`, got ? 'good' : 'info');
   if (!got) { await Scene.note('앗… 인기척에 놀라 도망쳐 버렸다!'); return; }
   const type = await rollTypeD20(u.team, valid, u);
   const tile = freeTileNear(u);

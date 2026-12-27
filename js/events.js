@@ -25,9 +25,7 @@ const EVENTS = [
   { id: 'teach', ko: '기술 교본', icon: '📖', kind: 'good', copies: 3,
     text: '원하는 속성을 고르고, 그 속성 기술 덱 맨 위 3장을 본다. 1장을 골라 배울 수 있다 (나머지는 덱 맨 아래).',
     run: async u => {
-      let type;
-      if (isHumanTeam(u.team)) { const i = await askChoice('배우고 싶은 기술의 속성을 고르세요', TYPE_DIE.map(t => ({ label: TYPE_KO[t], color: TYPE_COLOR[t] }))); type = TYPE_DIE[i]; }
-      else type = u.types[0];
+      const type = await chooseMoveType(u);
       const cards = []; for (let i = 0; i < 3; i++) { const id = drawMove(type); if (id) cards.push(id); }
       if (!cards.length) { log('그 속성의 기술 카드가 더 없다.'); return; }
       const val = id => { const m = MOVES[id]; return m.cls === 'status' ? statusScore(m) * 8 : attackScore(u.dex, m); };
@@ -61,7 +59,7 @@ const EVENTS = [
   { id: 'poison', ko: '독 압정', icon: '📌', kind: 'bad', copies: 3, text: '독 압정을 밟아 독 상태가 된다. 이미 상태이상이면 HP 20 피해.',
     run: async u => { if (u.status) damageEvent(u, 20, '독 압정에 찔렸다'); else { log(`${u.ko}은(는) 독 압정을 밟았다!`, 'info'); applyAilment(u, 'psn', false); } } },
   { id: 'web', ko: '끈적끈적 거미줄', icon: '🕸️', kind: 'bad', copies: 2, text: '거미줄에 걸려 스피드가 1등급 떨어진다.', run: async u => { log(`${u.ko}은(는) 거미줄에 걸렸다!`, 'info'); applyStage(u, 'spe', -1); } },
-  { id: 'rock', ko: '낙석 주의', icon: '🪨', kind: 'bad', copies: 2, text: '낙석! d20을 굴려 10 이하면 피하고, 아니면 최대 HP의 1/8 피해.',
+  { id: 'rock', ko: '낙석 주의', icon: '🪨', kind: 'bad', copies: 2, text: '낙석! d20을 굴려 11 이상이면 피하고, 아니면 최대 HP의 1/8 피해.',
     run: async u => { if (chance(50, '낙석 회피')) log(`${u.ko}은(는) 낙석을 피했다!`, 'good'); else damageEvent(u, Math.max(1, Math.floor(u.stats.hp / 8)), '낙석에 맞았다'); } },
   { id: 'shroom', ko: '수상한 버섯', icon: '🍄', kind: 'bad', copies: 2, text: '이상한 버섯을 먹고 혼란에 빠진다.', run: async u => { log(`${u.ko}은(는) 수상한 버섯을 먹었다!`, 'info'); applyAilment(u, 'cnf', false); } },
   { id: 'pollen', ko: '마비 꽃가루', icon: '🌼', kind: 'bad', copies: 2, text: '꽃가루를 들이마셔 마비 상태가 된다.', run: async u => { log(`${u.ko}은(는) 꽃가루를 들이마셨다!`, 'info'); applyAilment(u, 'par', false); } },

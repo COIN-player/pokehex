@@ -88,6 +88,9 @@ Object.values(MOVES).forEach(m => {
   });
   m.fx.stats = Object.entries(sum).filter(([, c]) => c);
 });
+// 원작에서 쓴 쪽의 능력이 떨어지는 기술: 데이터에는 상대 대상으로 들어 있어 여기서 바로잡는다 (한 번의 공격에 한 번만 적용)
+for (const id of ['overheat', 'draco-meteor', 'superpower', 'armor-cannon'])
+  if (MOVES[id] && MOVES[id].fx) Object.assign(MOVES[id].fx, { statTarget: 'self', selfOnce: true });
 const ST_KO = { brn: '화상', par: '마비', psn: '독', slp: '잠듦', frz: '얼음', cnf: '혼란' };
 const IMMUNE = { brn: 'fire', par: 'electric', psn: ['poison', 'steel'], frz: 'ice' };
 
@@ -223,6 +226,16 @@ const MOVE_DECK = (() => {
   sigAll.forEach(m => deck.delete(m));
   return deck;
 })();
+// ---------- 범위별 위력 상한 (밸런스 조정) ----------
+// 넓거나 먼 기술일수록 위력을 낮춘다. 카드 덱 구성(위력순 보충)이 바뀌지 않도록 덱을 만든 뒤에 적용한다.
+const powerCap = m => {
+  if (m.contact) return 120;                                          // 돌진
+  if (m.shape === 'line') return m.range >= 5 ? 100 : Infinity;       // 직선 5
+  if (m.shape === 'circle') return m.selfCenter && m.range >= 2 ? 80 : 90;   // 자기 주변 2칸(18칸) 80 · 원형(7칸) 90
+  if (m.shape === 'cone') return m.range >= 4 ? 80 : m.range === 3 ? 90 : Infinity;   // 부채꼴 4(12칸) 80 · 3(7칸) 90
+  return Infinity;
+};
+for (const m of Object.values(MOVES)) if (m.power && m.cls !== 'status') m.power = Math.min(m.power, powerCap(m));
 // ---------- 전용기 (data/special.js) ----------
 const SIG_MOVES = new Set(Object.values(SPECIAL.signature).flat());
 const SIG_PREFER = ['volt-tackle'];   // 여러 개면 먼저 고르는 기술
@@ -300,7 +313,7 @@ const isQuick = () => typeof SETUP !== 'undefined' && SETUP.variant === 'quick';
 const POINT_DEFS = [
   { id: 'spring', ko: '회복의 샘', icon: '💧', dq: 2, dr: -1, pts: 1, text: '점수 1점 · 서 있는 포켓몬은 턴 시작 시 최대 HP의 1/8 회복' },
   { id: 'depot', ko: '도구 보급소', icon: '📦', dq: -1, dr: -1, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 도구 1개(d6) 획득' },
-  { id: 'tutor', ko: '기술 보급소', icon: '📚', dq: -1, dr: 2, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 속성 주사위로 기술 카드 3장 중 1장을 점령한 포켓몬이 배운다' },
+  { id: 'tutor', ko: '기술 보급소', icon: '📚', dq: -1, dr: 2, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 원하는 속성의 기술 카드 3장 중 1장을 점령한 포켓몬이 배운다' },
 ];   // 세 거점은 두 팀 꼭짓점에서 똑같이 먼 방향(120° 간격). 중앙은 유물 자리 (js/tactics.js)
 const SCORE_WIN = 15;   // 먼저 이 점수에 닿으면 승리 (거점 점령 + 포켓몬을 쓰러뜨린 점수, 상대를 모두 쓰러뜨려도 승리)
 function makeBoard(radius, blocks, obstacles = true) {
@@ -530,13 +543,13 @@ const _rollBonus = rollBonus;
 rollBonus = function () { const b = _rollBonus(); if (typeof DiceFx !== 'undefined') DiceFx.bonus(b.face, b.d20, b.delta); return b; };
 // ---- 확률은 모두 5% 단위 (오프라인 d20 주사위: 1칸 = 5%) ----
 const snap5 = p => Math.round(p / 5) * 5;
-// pct(%)의 확률로 성공. d20을 굴려 (pct/5) 이하가 나오면 성공하는 것과 같다.
+// pct(%)의 확률로 성공. d20을 굴려 (21 − pct/5) 이상이 나오면 성공하는 것과 같다.
 // tag를 주면 화면에 판정 주사위(d20)를 보여 준다.
 const chance = (pct, tag) => {
   const need = snap5(pct) / 5;
   let v;
   if (tag === '명중' && Dice.forced != null) { v = Dice.forced; Dice.forced = null; } else v = rnd20();   // 직접 굴린 명중 주사위 눈을 그대로 사용
-  const ok = v <= need;
+  const ok = v >= 21 - need;   // need = 성공하는 눈의 개수
   if (tag && typeof DiceFx !== 'undefined') DiceFx.check(v, need, ok, tag);
   return ok;
 };
