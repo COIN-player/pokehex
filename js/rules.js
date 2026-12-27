@@ -235,7 +235,7 @@ const powerCap = m => {
   if (m.shape === 'cone') return m.range >= 4 ? 80 : m.range === 3 ? 90 : Infinity;   // 부채꼴 4(12칸) 80 · 3(7칸) 90
   return Infinity;
 };
-for (const m of Object.values(MOVES)) if (m.power && m.cls !== 'status') m.power = Math.min(m.power, powerCap(m));
+for (const m of Object.values(MOVES)) if (m.power && m.cls !== 'status') m.power = Math.min(m.power, powerCap(m) + (m.fx && (m.fx.selfOnce || m.fx.recoil) ? 20 : 0));   // 자기 능력이 떨어지거나 반동이 있는 기술은 상한 +20
 // ---------- 전용기 (data/special.js) ----------
 const SIG_MOVES = new Set(Object.values(SPECIAL.signature).flat());
 const SIG_PREFER = ['volt-tackle'];   // 여러 개면 먼저 고르는 기술
@@ -434,8 +434,8 @@ function reachable(board, units, unit, budget) {
 }
 
 // ---------- 기술 범위 ----------
-// 높이 보정: 낮은 곳의 대상은 사거리 +1, 높은 곳의 대상은 -1
-const heightMod = (fromH, toH) => (toH < fromH ? 1 : toH > fromH ? -1 : 0);
+// 높이 보정: 높이 차만큼 사거리가 늘거나 준다 (낮은 곳의 대상은 +차이, 높은 곳의 대상은 -차이, 최소 1)
+const heightMod = (fromH, toH) => fromH - toH;
 const effRange = (mv, fromH, toH) => Math.max(1, mv.range + heightMod(fromH, toH));
 
 // 시야: 두 칸 사이의 직선 위에 나무·바위가 있으면 막힌다 (양 끝 칸은 제외)
@@ -468,7 +468,7 @@ function areaTiles(board, pos, mv, aim) {
   if (mv.shape === 'line') {
     if (aim == null) return out;
     const [dq, dr] = DIRS[aim];
-    for (let k = 1; k <= mv.range + 1; k++) {
+    for (let k = 1; k <= mv.range + CFG.MAX_H; k++) {   // 높은 곳에서는 높이 차만큼 더 멀리 닿는다
       const t = board.tiles.get(key(me.q + dq * k, me.r + dr * k));
       if (!t) break;
       if (t.obs) break;   // 나무·바위에 막힌다 (그 칸과 너머는 닿지 않는다)
@@ -481,7 +481,7 @@ function areaTiles(board, pos, mv, aim) {
     const a0 = dirAngle(aim);
     for (const t of board.tiles.values()) {
       const d = hexDist(me, t);
-      if (d < 1 || d > mv.range + 1 || d > effRange(mv, me.h, t.h) || t.obs) continue;
+      if (d < 1 || d > effRange(mv, me.h, t.h) || t.obs) continue;
       const [x, y] = pxv(t.q - me.q, t.r - me.r);
       if (angDiff(Math.atan2(y, x), a0) <= Math.PI / 6 + 0.02 && losClear(board, me, t)) out.push(t);
     }
@@ -573,7 +573,7 @@ const critChance = (mv, user) => [0.05, 0.10, 0.5, 1][Math.min(3, ((mv.fx && mv.
 // 명중률 = 기준 75% + 5%p × (공격자 공격등급 − 방어자 방어등급) + 5%p × (명중랭크 − 회피랭크), 5%~100%
 // 필중 기술(명중 없음)은 100%, 일격필살은 기술 고유 명중률을 5단위로 사용
 // 다음 턴의 행동을 제약하는 변화 기술(잠듦·마비·혼란)은 기본 명중률에서 이만큼(%p) 깎는다.
-// 잠듦: 1~3턴 행동 불가(최강) / 마비: 매 턴 25% 행동 불가 + 스피드 −2 / 혼란: 2~4턴 동안 제약
+// 잠듦·얼음: 최대 2턴 행동 불가(1턴 쉰 뒤 20% 해제) / 마비: 매 턴 25% 행동 불가 + 스피드 −2 / 혼란: 1~2턴 동안 제약
 const CTRL_ACC_PENALTY = { slp: 30, frz: 30, par: 15, cnf: 10 };
 const ctrlPenalty = mv => (mv.cls === 'status' && mv.fx && mv.fx.ailment && CTRL_ACC_PENALTY[mv.fx.ailment]) || 0;
 function hitChance(att, def, mv) {

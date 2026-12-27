@@ -325,6 +325,7 @@ const canExplore = u => canFindPokemon(u.team);   // 새 동료를 더 데려올
 const teamActed = team => (isQuick() ? !G.teamActed || G.teamActed[team] : !!(G.turn && G.turn.cmd) || G.tokens[team] < 1);
 const unitAt = (q, r) => G.units.find(u => u.alive && u.q === q && u.r === r);
 
+const SLEEP_TURNS = 2;    // 잠듦·얼음으로 쉬는 차례의 최댓값
 const EVOLVE_ROUNDS = 3;   // 필드 위에 이 라운드 수 이상 있었던 포켓몬은 자동으로 진화한다
 const rollOrder = () => alive().map(u => [u, effSpeed(u) + Math.random() * 0.5]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
 // ---- 점령 거점 ----
@@ -456,12 +457,11 @@ function nextTurn() {
   UI.mode = 'move'; UI.move = null; UI.item = null;
   centerOn(u);
   let skip = false;
-  if (u.status === 'slp') {
-    if (u.slpT > 0) { u.slpT--; log(`${u.ko}은(는) 쿨쿨 잠들어 있다.`); skip = true; }
-    else { u.status = null; log(`${u.ko}은(는) 눈을 떴다!`, 'good'); }
-  } else if (u.status === 'frz') {
-    if (chance(35, '해동')) { u.status = null; log(`${u.ko}의 얼음이 녹았다!`, 'good'); }
-    else { log(`${u.ko}은(는) 얼어서 움직일 수 없다!`); skip = true; }
+  if (u.status === 'slp' || u.status === 'frz') {   // 최대 2턴: 첫 차례는 무조건 쉬고, 그다음 차례에 20%로 풀린다 (slpT = 남은 쉬는 차례)
+    const slp = u.status === 'slp';
+    if (u.slpT <= 0 || (u.slpT === SLEEP_TURNS - 1 && chance(20, slp ? '잠 깨기' : '해동'))) {
+      u.status = null; u.slpT = 0; log(slp ? `${u.ko}은(는) 눈을 떴다!` : `${u.ko}의 얼음이 녹았다!`, 'good');
+    } else { u.slpT--; log(slp ? `${u.ko}은(는) 쿨쿨 잠들어 있다.` : `${u.ko}은(는) 얼어서 움직일 수 없다!`); skip = true; }
   } else if (u.status === 'par' && chance(25, '마비')) {
     log(`${u.ko}은(는) 몸이 저려서 움직일 수 없다!`); skip = true;
   }
@@ -575,11 +575,11 @@ function applyAilment(t, a, quiet, src) {
   if (abBlocksAilment(t, a, src)) { if (!quiet) log(`${t.ko}의 「${ab(t, src)}」로 효과가 없었다.`, 'good'); return false; }
   if (a === 'cnf') {
     if (t.cnf > 0) return false;
-    t.cnf = rnd(2, 4); log(`${t.ko}은(는) 혼란에 빠졌다!`, 'info'); float(t, '혼란', 'st'); Fx.status(t, 'cnf'); return true;
+    t.cnf = rnd(2, 3); log(`${t.ko}은(는) 혼란에 빠졌다!`, 'info'); float(t, '혼란', 'st'); Fx.status(t, 'cnf'); return true;
   }
   const imm = IMMUNE[a];
   if (t.status || (imm && [].concat(imm).some(x => t.types.includes(x)))) { if (!quiet) log(`${t.ko}에게는 효과가 없었다.`); return false; }
-  t.status = a; if (a === 'slp') t.slpT = rnd(1, 3);
+  t.status = a; if (a === 'slp' || a === 'frz') t.slpT = SLEEP_TURNS;
   log(`${t.ko}은(는) ${ST_KO[a]} 상태가 되었다!`, 'info'); float(t, ST_KO[a], 'st'); Fx.status(t, a);
   abAfterAilment(t, a, src);
   return true;
@@ -724,8 +724,9 @@ async function resolveMove(user, idx, aim) {
     const hitIdx = tiles.findIndex(t => G.units.some(x => x.alive && x !== user && x.q === t.q && x.r === t.r));
     const tg = hitIdx >= 0 ? G.units.find(x => x.alive && x !== user && x.q === tiles[hitIdx].q && x.r === tiles[hitIdx].r) : null;
     if (tg && (tg.team !== user.team || G.ff)) {
-      const dest = hitIdx > 0 ? tiles[hitIdx - 1] : null;
-      if (dest) {
+      // 대상 바로 앞 칸 (높이 때문에 중간 칸이 사거리에서 빠져도 대상에게 붙는다)
+      const dest = G.board.tiles.get(key(tg.q - DIRS[aim][0], tg.r - DIRS[aim][1]));
+      if (dest && !(dest.q === user.q && dest.r === user.r)) {
         const from = G.board.tiles.get(key(user.q, user.r));
         user.q = dest.q; user.r = dest.r;
         relicAfterMove(user);
@@ -747,7 +748,7 @@ async function resolveMove(user, idx, aim) {
   flash(tiles, mv.type);
   if (mv.shape === 'self') {
     if (f.heal) heal(user, Math.floor(user.stats.hp * f.heal / 100));
-    if (f.selfAilment) { user.status = null; applyAilment(user, f.selfAilment, true); if (user.slpT) user.slpT = 2; }
+    if (f.selfAilment) { user.status = null; applyAilment(user, f.selfAilment, true); if (user.slpT) user.slpT = SLEEP_TURNS; }
     if (f.stats) f.stats.forEach(([s, c]) => applyStage(user, s, c));
   } else {
     const ks = new Set(tiles.map(t => key(t.q, t.r)));
@@ -1509,7 +1510,7 @@ function moveDetailHtml(m, slot, u) {
     ${row('범위', `${moveRangeText(m)}<br><small>${SH[m.shape] || ''}</small>`)}
     ${m.contact ? row('돌진', '직선 위 첫 상대 바로 앞까지 대시한 뒤 그 상대만 공격') : ''}
     ${fxText(m) ? row('효과', fxText(m)) : ''}${(f.ailChance && f.ailChance < 100) || (f.statChance && f.statChance < 100) ? row('발동 확률', extra.join(' / ')) : ''}
-    ${row('지형', '나무·바위는 막고, 낮은 곳의 적은 사거리 +1 / 높은 곳의 적은 −1')}</table>
+    ${row('지형', '나무·바위는 막고, 낮은 곳의 적은 사거리 +높이 차 / 높은 곳의 적은 −높이 차')}</table>
     <div class="mvd-x">아무 곳이나 누르면 닫힙니다</div>`;
 }
 function showMoveDetail(i) {
