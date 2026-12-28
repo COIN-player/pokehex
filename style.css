@@ -291,3 +291,42 @@ body.quick .pc-ab { display: none; }
 body.quick .legend { display: none; }
 
 #bExploreP, #bExploreT, #bExploreM { padding-left: 2px; padding-right: 2px; white-space: nowrap; font-size: .9em; }
+
+/* 설정 → 속성 상성표 */
+.tc-open { flex: none; min-height: 40px; font-size: 14px; }
+#settings .set-box.chart { width: min(640px, 96vw); }
+.tc-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 4px; }
+.tc-pick button { color: #fff; border: 2px solid transparent; border-radius: 8px; padding: 6px 2px; font-size: 12px; text-shadow: 0 1px 1px #0008; }
+.tc-pick button.on { border-color: #fff; box-shadow: 0 0 0 2px #fde047; }
+.tc-row { display: flex; gap: 8px; align-items: flex-start; margin: 3px 0; }
+.tc-row > b { flex: none; width: 34px; text-align: center; border-radius: 6px; font-size: 12px; padding: 1px 0; }
+.tc-row .tchip { margin: 0 3px 3px 0; }
+.tc-none { font-size: 12px; color: #9aa3c4; }
+#settings h4 + .tc-row { margin-top: 0; } #settings .tc-row + h4 { margin-top: 10px; }
+.tc-wrap { overflow: auto; max-height: 62vh; -webkit-overflow-scrolling: touch; }
+.tc-table { border-collapse: separate; border-spacing: 1px; font-size: 13px; margin: 0 auto; }
+.tc-table th { position: sticky; top: 0; background: #1b2132; padding: 0; z-index: 1; }
+.tc-table tr > th:first-child { left: 0; z-index: 2; } .tc-table tr:first-child > th:first-child { z-index: 3; }
+.tc-table td { width: 26px; min-width: 26px; height: 26px; text-align: center; font-weight: 700; background: #2a324a; }
+.tc-table tr.on td, .tc-table td.col { box-shadow: inset 0 0 0 1px #fde047aa; }
+.tc-type { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 28px; height: 30px; border-radius: 4px; font-style: normal; }
+.tc-type .ti { margin: 0 !important; width: 15px !important; height: 15px !important; }
+.tc-type span { font-size: 8px; color: #fff; line-height: 1; text-shadow: 0 1px 1px #000a; }
+.x2, .tc-table td.x2 { background: #2f9e44; color: #fff; }
+.xh, .tc-table td.xh { background: #a8432f; color: #fff; }
+.x0, .tc-table td.x0 { background: #05070d; color: #9aa3c4; }
+
+/* 시작 화면 규칙 설명 */
+.rules h3 { color: #fff; font-size: 17px; margin: 12px 0 8px; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 10px; }
+.rgrid > section { background: #1b2132; border: 1px solid #2f3854; border-radius: 10px; padding: 10px 12px; min-width: 0; font-size: 13px; line-height: 1.55; word-break: keep-all; }
+.rgrid > section.wide { grid-row: span 2; }
+.rgrid h4 { color: #fff; font-size: 14px; margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid #2f3854; }
+.rgrid h4 small { color: #fde047; font-weight: 400; margin-left: 4px; }
+.rgrid ul { margin: 4px 0; padding-left: 18px; }
+.rgrid li { margin: 2px 0; }
+.rgrid p { margin: 4px 0; }
+.rgrid b { color: #e6eaff; }
+.rgrid table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.rgrid th, .rgrid td { border: 1px solid #38425f; padding: 3px 7px; text-align: left; vertical-align: top; }
+.rgrid th { background: #262e47; color: #e6eaff; font-weight: 600; }

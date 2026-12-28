@@ -443,11 +443,20 @@ function isWaiting(u) {
 function nextTurn() {
   if (G.over) return;
   G.idx++;
-  while (G.idx < G.order.length && (!G.order[G.idx].alive || G.order[G.idx].benched || isWaiting(G.order[G.idx]))) G.idx++;
+  while (G.idx < G.order.length) {
+    const w = G.order[G.idx];
+    if (!w.alive || w.benched) { G.idx++; continue; }
+    if (!isWaiting(w)) break;
+    // 기다리는 상대가 모두 이번 라운드 뒤쪽에 남아 있으면, 마지막 상대 바로 뒤로 차례를 미룬다 (라운드를 통째로 쉬지 않게)
+    const at = [...w.waitFor].map(e => G.order.indexOf(e, G.idx + 1));
+    if (at.every(i => i > 0)) { G.order.splice(G.idx, 1); G.order.splice(Math.max(...at), 0, w); }
+    else G.idx++;
+  }
   if (G.idx >= G.order.length) return startRound();
   const u = G.order[G.idx];
   G.units.forEach(w => { if (w.waitFor) w.waitFor.delete(u); });  // 이 유닛이 한 번 행동 → 대기 중인 새 포켓몬의 조건 하나 충족
   G.turnId++;
+  G.turnAt = Date.now();
   abTurnStart(u);
   pointTurnStart(u);
   if (isHuman(u)) { Sfx.play('turn'); Sfx.cry(u.dex, .15); }
@@ -470,7 +479,7 @@ function nextTurn() {
   relicAfterMove(u);
   if (G.over) return renderAll();
   renderAll();
-  if (skip) { const id = G.turnId; sleep(1000).then(() => G && G.turnId === id && endTurn()); return; }
+  if (skip) { const id = G.turnId, my = G; sleep(1000).then(() => G === my && G.turnId === id && endTurn()); return; }
   if (!isHuman(u)) runAI(u, G.turnId);
 }
 
@@ -1478,7 +1487,7 @@ function bindGame() {
   $('#bExploreP').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, 'pokemon'); };
   for (const [id, mode] of [['#bExploreT', 'tool'], ['#bExploreM', 'move']]) $(id).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, mode); };
   for (const [sel, id] of [['#bCharge', 'charge'], ['#bBrace', 'brace'], ['#bRecall', 'recall']]) $(sel).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) command(G.turn.unit, id); };
-  $('#bEnd').onclick = () => { if (!G.busy) endTurn(); };
+  $('#bEnd').onclick = () => { if (!G.busy && Date.now() - G.turnAt > 600) endTurn(); };   // 연타로 다음 차례까지 넘어가지 않게
   $('#bCancel').onclick = () => { UI.hover = null; cancelMode(); };
   $('#sub').addEventListener('click', e => {
     const m = e.target.closest('.mv[data-i]');
@@ -1510,7 +1519,7 @@ function moveDetailHtml(m, slot, u) {
     ${row('범위', `${moveRangeText(m)}<br><small>${SH[m.shape] || ''}</small>`)}
     ${m.contact ? row('돌진', '직선 위 첫 상대 바로 앞까지 대시한 뒤 그 상대만 공격') : ''}
     ${fxText(m) ? row('효과', fxText(m)) : ''}${(f.ailChance && f.ailChance < 100) || (f.statChance && f.statChance < 100) ? row('발동 확률', extra.join(' / ')) : ''}
-    ${row('지형', '나무·바위는 막고, 낮은 곳의 적은 사거리 +높이 차 / 높은 곳의 적은 −높이 차')}</table>
+    ${row('지형', '나무·바위는 막고, 낮은 곳의 적은 사거리 +1 / 높은 곳의 적은 −높이 차')}</table>
     <div class="mvd-x">아무 곳이나 누르면 닫힙니다</div>`;
 }
 function showMoveDetail(i) {

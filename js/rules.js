@@ -434,8 +434,8 @@ function reachable(board, units, unit, budget) {
 }
 
 // ---------- 기술 범위 ----------
-// 높이 보정: 높이 차만큼 사거리가 늘거나 준다 (낮은 곳의 대상은 +차이, 높은 곳의 대상은 -차이, 최소 1)
-const heightMod = (fromH, toH) => fromH - toH;
+// 높이 보정: 낮은 곳의 대상은 높이 차와 상관없이 +1, 높은 곳의 대상은 높이 차만큼 준다 (최소 1)
+const heightMod = (fromH, toH) => Math.min(1, fromH - toH);
 const effRange = (mv, fromH, toH) => Math.max(1, mv.range + heightMod(fromH, toH));
 
 // 시야: 두 칸 사이의 직선 위에 나무·바위가 있으면 막힌다 (양 끝 칸은 제외)
@@ -468,7 +468,7 @@ function areaTiles(board, pos, mv, aim) {
   if (mv.shape === 'line') {
     if (aim == null) return out;
     const [dq, dr] = DIRS[aim];
-    for (let k = 1; k <= mv.range + CFG.MAX_H; k++) {   // 높은 곳에서는 높이 차만큼 더 멀리 닿는다
+    for (let k = 1; k <= mv.range + 1; k++) {
       const t = board.tiles.get(key(me.q + dq * k, me.r + dr * k));
       if (!t) break;
       if (t.obs) break;   // 나무·바위에 막힌다 (그 칸과 너머는 닿지 않는다)

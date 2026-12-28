@@ -19,7 +19,8 @@ const EVENTS = [
       if (!tile) { log('부활시킬 빈 자리가 없다. 약초는 시들어 버렸다.'); return; }
       t.q = tile.q; t.r = tile.r; t.alive = true; t.hp = Math.max(1, Math.floor(t.stats.hp / 2));
       t.status = null; t.cnf = 0; t.stages = {};
-      if (!G.order.slice(G.idx + 1).includes(t)) { G.order.push(t); t.waitFor = null; }
+      t.waitFor = null;
+      if (!G.order.includes(t)) G.order.push(t);   // 이번 라운드에 이미 자리가 있었으면 다음 라운드부터 (두 번 행동하지 않게)
       log(`✨ ${t.ko}이(가) 부활했다! (HP ${t.hp})`, 'good'); float(t, '부활!', 'good'); Fx.heal(t);
     } },
   { id: 'teach', ko: '기술 교본', icon: '📖', kind: 'good', copies: 3,

@@ -82,7 +82,7 @@ function nearestEnemyDist(u, pos) {
 }
 
 async function runAI(u, id) {
-  const ok = () => G && !G.over && G.turnId === id && !G.turn.ended;
+  const my = G, ok = () => G === my && !G.over && G.turnId === id && !G.turn.ended;
   await sleep(700);
   if (!ok()) return;
   const bag = G.bags[u.team];

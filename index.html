@@ -12,9 +12,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=1228215539">
-<link rel="stylesheet" href="css/scene.css?v=1228215539">
-<link rel="stylesheet" href="css/fx.css?v=1228215539">
+<link rel="stylesheet" href="style.css?v=1228231743">
+<link rel="stylesheet" href="css/scene.css?v=1228231743">
+<link rel="stylesheet" href="css/fx.css?v=1228231743">
 </head>
 <body>
 
@@ -31,18 +31,160 @@
     <button id="startBtn" class="start">전투 시작</button> <span id="startHint" class="warn"></span>
   </div>
   <div id="quickInfo" class="rules hidden">
-    <b>퀵모드</b> · <b>6마리 파티, 3마리 출전</b>: 탐험 규칙은 두 플레이어가 번갈아 속성 주사위(d20)를 굴려 그 속성에서 무작위로 6마리씩(중복 없음, 먼저 나온 3마리가 출전), 자유 편성은 고른 순서대로 앞 3마리가 출전 · 포켓몬은 턴마다 <b>이동 · 공격</b>만 하고, 플레이어는 라운드마다 <b>교체 · 도구 얻기 · 기술 얻기</b> 중 하나를 1회 (아무 포켓몬의 턴에 사용) · 시작 위치는 맵의 꼭짓점 6곳을 두 팀이 번갈아 사용 · 쓰러지면 차례가 끝날 때 대기 포켓몬을 골라 자기 꼭짓점 3곳 중 원하는 곳에 내보냄 · 교체해 들어온 포켓몬은 다음 라운드부터 행동 · <b>먼저 4마리를 쓰러뜨리면 승리</b> ·
-    특성 없음 · 평지(높이·나무·바위 없음) · 맵 8칸 · 상태이상은 잠듦·마비·화상 · 도구 d6: 1·2 상처약, 3·4 진화의 돌, 5 공격업, 6 방어업 · 진화는 필드에 3라운드 있으면 자동
+    <h3>📘 퀵모드 규칙</h3>
+    <div class="rgrid">
+      <section>
+        <h4>🚩 시작</h4>
+        <ul>
+          <li><b>6마리 파티, 3마리 출전</b></li>
+          <li>탐험 규칙: 번갈아 속성 주사위(d20)를 굴려 그 속성에서 무작위로 6마리씩 (중복 없음, 먼저 나온 3마리 출전)</li>
+          <li>자유 편성: 고른 순서대로 앞 3마리 출전</li>
+          <li>시작 위치: 맵의 꼭짓점 6곳을 두 팀이 번갈아 사용</li>
+        </ul>
+      </section>
+      <section>
+        <h4>🎮 차례</h4>
+        <ul>
+          <li>포켓몬은 턴마다 <b>이동 · 공격</b></li>
+          <li>플레이어는 라운드마다 <b>교체 · 도구 얻기 · 기술 얻기</b> 중 하나를 1회 (아무 포켓몬의 턴에 사용)</li>
+        </ul>
+      </section>
+      <section>
+        <h4>💥 쓰러짐 · 승리</h4>
+        <ul>
+          <li>차례가 끝날 때 대기 포켓몬을 골라 자기 꼭짓점 3곳 중 원하는 곳에 내보냄</li>
+          <li>교체해 들어온 포켓몬은 다음 라운드부터 행동</li>
+          <li><b>먼저 4마리를 쓰러뜨리면 승리</b></li>
+        </ul>
+      </section>
+      <section>
+        <h4>✂️ 전략모드와 다른 점</h4>
+        <ul>
+          <li>특성 없음 · 평지(높이·나무·바위 없음) · 맵 8칸</li>
+          <li>상태이상: 잠듦 · 마비 · 화상</li>
+          <li>도구 d6: 1·2 상처약, 3·4 진화의 돌, 5 공격업, 6 방어업</li>
+          <li>필드에 3라운드 있으면 자동 진화</li>
+        </ul>
+      </section>
+    </div>
   </div>
   <div id="exploreInfo" class="rules">
-    <b>탐험 규칙</b> · 시작: 두 플레이어가 번갈아 속성 주사위(d20)를 굴려 그 속성에서 무작위 후보 3마리 중 1마리씩 골라(중복 없음) (시작 후보는 진화가 남은 포켓몬만) 맵의 꼭짓점 6곳에서 시작 · 포켓몬은 턴마다 <b>이동 · 공격</b>만 하고, <b>작전 토큰</b>: 라운드마다 팀에 +2개(점수가 뒤진 팀은 +1 더, 최대 4개). 포켓몬의 턴마다 명령 1개를 쓸 수 있다 — <b>도구 얻기 1 · 기술 얻기 1 · 돌격(이 포켓몬 이동력 +3) 1 · 버티기(다음 자기 턴까지 넉백 무효, 받는 피해 -30%) 1 · 긴급 귀환(시작 꼭짓점으로 이동, 이번 턴 이동 끝) 2 · 포켓몬 탐험 3</b>(더 데려올 수 없으면 특수 이벤트 카드 2) · <b>🏺 유물 운반</b>: 유물은 맵 중앙에 놓인다. 그 칸에 들어가면(그 칸에서 턴을 시작해도) 유물을 든다. 운반자는 이동력 -2. <b>다른 아군이 점령 중인 거점의 바로 옆 칸</b>까지 가져오면 <b>3점</b>, 유물은 다음 라운드 시작 때 중앙에 다시 나타난다. 운반자가 쓰러지거나 넉백되거나 긴급 귀환하면 그 칸에 떨어뜨린다 · <b>점령 거점</b> 3곳(💧회복의 샘 · 📦도구 보급소 · 📚기술 보급소 각 1점): 라운드가 끝날 때 서 있는 팀이 점수를 얻고, 포켓몬을 쓰러뜨리면 <b>1점(최종 진화는 2점)</b>을 얻으며, <b>15점</b>이면 승리 · 시작 포켓몬마다 <b>속성을 골라</b> <b>기술 카드 3장 중 1장</b>을 배움 · 포켓몬이 쓰러지면 쓰러진 쪽이 <b>좋은 이벤트 카드</b> 1장을 뽑음 · <b>잠듦·얼음은 최대 2턴</b>: 걸린 뒤 첫 차례는 무조건 쉰다. 그다음 차례에 d20 17 이상(20%)이면 깨어나(녹아) 바로 행동하고, 아니면 한 번 더 쉰 뒤 행동한다. 혼란은 1~2턴. · 돌진(접촉) 기술은 사거리 2에 <b>넉백 1칸</b> ·
-    <b>포켓몬 탐험</b>: <b>살아 있는 포켓몬이 3마리 이하면 무조건 성공</b>, 4마리면 d6 <b>3 이상</b>·5마리면 <b>5 이상</b>이어야 속성 주사위로 새 포켓몬 획득(쓰러진 포켓몬 포함 최대 6마리), 더 데려올 수 없으면 대신 <b>특수 이벤트 카드</b> 1장 ·
-    <b>도구 얻기</b>(도구 d6) · <b>기술 얻기</b>(속성 선택 → 기술 카드): 모든 포켓몬이 가능 ·
-    속성 주사위(d20): 1~18 타입, 19 다시 굴리기, 20 타입 선택 ·
-    도구 d6: 1 상처약 · 2 진화의 돌 · 3 만병통치제 · 4 스피드업 · 5 공격업 · 6 방어업 (스피드/공격/방어업은 1회용 +1등급, 도구 사용은 행동을 소모하지 않음) · 포켓몬 카드는 진화 전 포켓몬만, 같은 계열은 한 번만 얻을 수 있음 · <b>진화 단계별 HP</b>: 최종 100% · 그 전 단계 70% · 두 단계 전 50% · <b>자동 진화</b>: 필드에 3라운드 이상 있었던 포켓몬은 라운드가 시작될 때 자동으로 진화(진화 후 다시 3라운드, 진화 형태가 여럿이면 선택) · <b>이브이</b>: 3라운드 뒤 무작위로 진화, 진화한 뒤에는 진화의 돌로 형태를 바꿀 때마다 최대 HP +30 (새 형태의 원래 HP 에 더함)과 공격·방어·스피드 중 하나 +1
+    <h3>📘 탐험 규칙</h3>
+    <div class="rgrid">
+      <section>
+        <h4>🚩 시작</h4>
+        <ul>
+          <li>번갈아 속성 주사위(d20)를 굴려 그 속성의 무작위 후보 3마리 중 1마리씩 고른다 (중복 없음, 진화가 남은 포켓몬만)</li>
+          <li>맵의 꼭짓점 6곳에서 시작</li>
+          <li>시작 포켓몬마다 <b>속성을 골라 기술 카드 3장 중 1장</b>을 배운다</li>
+        </ul>
+      </section>
+      <section>
+        <h4>🏆 점수 · 승리 <small>15점 선취</small></h4>
+        <table>
+          <tr><th>방법</th><th>점수</th></tr>
+          <tr><td>점령 거점 3곳에 서 있기 (라운드 끝)<br>💧 회복의 샘 · 📦 도구 보급소 · 📚 기술 보급소</td><td>각 1</td></tr>
+          <tr><td>포켓몬 쓰러뜨리기</td><td>1<br><small>최종 진화 2</small></td></tr>
+          <tr><td>🏺 유물 배달</td><td><b>3</b></td></tr>
+        </table>
+        <ul><li>포켓몬이 쓰러지면 쓰러진 쪽이 <b>좋은 이벤트 카드</b> 1장</li></ul>
+      </section>
+      <section>
+        <h4>🏺 유물 운반</h4>
+        <ul>
+          <li>맵 중앙에 놓인다. 그 칸에 들어가거나 그 칸에서 턴을 시작하면 든다</li>
+          <li>운반자는 이동력 <b>−2</b></li>
+          <li><b>다른 아군이 점령 중인 거점의 바로 옆 칸</b>까지 가져오면 3점</li>
+          <li>배달한 유물은 다음 라운드 시작 때 중앙에 다시 나타난다</li>
+          <li>운반자가 쓰러지거나 넉백·긴급 귀환하면 그 칸에 떨어뜨린다</li>
+        </ul>
+      </section>
+      <section class="wide">
+        <h4>🎯 차례 · 작전 토큰</h4>
+        <ul>
+          <li>포켓몬은 턴마다 <b>이동 · 공격</b></li>
+          <li>토큰: 라운드마다 팀에 <b>+2개</b> (점수가 뒤진 팀은 +1 더, 최대 4개). 포켓몬의 턴마다 명령 1개</li>
+        </ul>
+        <table>
+          <tr><th>명령</th><th>토큰</th><th>효과</th></tr>
+          <tr><td>도구 얻기</td><td>1</td><td>도구 d6 (모든 포켓몬)</td></tr>
+          <tr><td>기술 얻기</td><td>1</td><td>속성 선택 → 기술 카드 (모든 포켓몬)</td></tr>
+          <tr><td>돌격</td><td>1</td><td>이 포켓몬 이동력 +3</td></tr>
+          <tr><td>버티기</td><td>1</td><td>다음 자기 턴까지 넉백 무효, 받는 피해 −30%</td></tr>
+          <tr><td>긴급 귀환</td><td>2</td><td>시작 꼭짓점으로 이동, 이번 턴 이동 끝</td></tr>
+          <tr><td>포켓몬 탐험</td><td>3</td><td>새 동료 (아래 참고)</td></tr>
+          <tr><td>이벤트 탐험</td><td>2</td><td>더 데려올 수 없을 때 특수 이벤트 카드 1장</td></tr>
+        </table>
+      </section>
+      <section>
+        <h4>🧭 포켓몬 탐험</h4>
+        <table>
+          <tr><th>살아 있는 수</th><th>성공</th></tr>
+          <tr><td>3마리 이하</td><td><b>무조건</b></td></tr>
+          <tr><td>4마리</td><td>d6 <b>3 이상</b></td></tr>
+          <tr><td>5마리</td><td>d6 <b>5 이상</b></td></tr>
+        </table>
+        <ul>
+          <li>성공하면 속성 주사위로 새 포켓몬 획득 (쓰러진 포켓몬 포함 최대 6마리)</li>
+          <li>포켓몬 카드는 진화 전 포켓몬만, 같은 계열은 한 번만</li>
+        </ul>
+      </section>
+      <section>
+        <h4>⚔️ 전투</h4>
+        <ul>
+          <li>돌진(접촉) 기술: 사거리 2, <b>넉백 1칸</b></li>
+          <li><b>잠듦·얼음은 최대 2턴</b>
+            <ul>
+              <li>첫 차례는 무조건 쉰다</li>
+              <li>다음 차례에 d20 <b>17 이상</b>(20%)이면 깨어나(녹아) 바로 행동</li>
+              <li>아니면 한 번 더 쉰 뒤 행동</li>
+            </ul>
+          </li>
+          <li>혼란은 1~2턴</li>
+        </ul>
+      </section>
+      <section>
+        <h4>🎲 주사위 · 도구</h4>
+        <ul><li>속성 주사위(d20): 1~18 속성, 19 다시 굴리기, 20 속성 선택</li></ul>
+        <table>
+          <tr><th>도구 d6</th><th>도구</th></tr>
+          <tr><td>1</td><td>상처약</td></tr>
+          <tr><td>2</td><td>진화의 돌</td></tr>
+          <tr><td>3</td><td>만병통치제</td></tr>
+          <tr><td>4 · 5 · 6</td><td>스피드업 · 공격업 · 방어업 (1회용 +1등급)</td></tr>
+        </table>
+        <ul><li>도구 사용은 행동을 소모하지 않는다</li></ul>
+      </section>
+      <section>
+        <h4>✨ 진화</h4>
+        <ul>
+          <li>필드에 3라운드 이상 있으면 라운드 시작 때 <b>자동 진화</b> (진화 후 다시 3라운드, 형태가 여럿이면 선택)</li>
+          <li><b>이브이</b>: 3라운드 뒤 무작위로 진화</li>
+          <li>진화한 이브이는 진화의 돌로 형태를 바꿀 때마다 최대 HP +30 (새 형태의 원래 HP 에 더하며 누적), 공격·방어·스피드 중 하나 +1</li>
+        </ul>
+        <table>
+          <tr><th>단계별 HP</th><th>두 단계 전</th><th>한 단계 전</th><th>최종</th></tr>
+          <tr><td>3단 진화</td><td>50%</td><td>70%</td><td>100%</td></tr>
+          <tr><td>2단 진화</td><td>−</td><td>70%</td><td>100%</td></tr>
+        </table>
+      </section>
+    </div>
   </div>
   <div class="rules" id="slotInfo">
-    기술 슬롯: <span class="sl sl-attack">공격</span>×2 · <span class="sl sl-status">변화</span>×2 (기술을 바꿔도 슬롯 종류는 유지됩니다) · <b>진화 단계별 HP</b>: 3단 진화 50% → 70% → 100% · 2단 진화 70% → 100%
+    <div class="rgrid">
+      <section>
+        <h4>🃏 기술 슬롯</h4>
+        <p><span class="sl sl-attack">공격</span>×2 · <span class="sl sl-status">변화</span>×2 (기술을 바꿔도 슬롯 종류는 유지)</p>
+      </section>
+      <section>
+        <h4>❤️ 진화 단계별 HP</h4>
+        <table>
+          <tr><th></th><th>두 단계 전</th><th>한 단계 전</th><th>최종</th></tr>
+          <tr><td>3단 진화</td><td>50%</td><td>70%</td><td>100%</td></tr>
+          <tr><td>2단 진화</td><td>−</td><td>70%</td><td>100%</td></tr>
+        </table>
+      </section>
+    </div>
   </div>
   <div class="teams"><div id="team0" class="team"></div><div id="team1" class="team"></div></div>
 </section>
@@ -68,7 +210,7 @@
   <div class="gmain">
     <div class="boardwrap">
       <svg id="svg" xmlns="http://www.w3.org/2000/svg"><g id="gBoard"></g><g id="gFloat" style="pointer-events:none"></g></svg>
-      <div class="legend"><i style="background:#6fb457"></i>높이0 <i style="background:#93c85f"></i>1 <i style="background:#c8bd6e"></i>2 <i style="background:#a7a29b"></i>3 <i style="background:#eaf0f4"></i>4 &nbsp;|&nbsp; 낮은 곳의 적: 사거리 +높이 차 / 높은 곳의 적: 사거리 −높이 차 &nbsp;|&nbsp; 나무·바위: 이동·공격이 막힘</div>
+      <div class="legend"><i style="background:#6fb457"></i>높이0 <i style="background:#93c85f"></i>1 <i style="background:#c8bd6e"></i>2 <i style="background:#a7a29b"></i>3 <i style="background:#eaf0f4"></i>4 &nbsp;|&nbsp; 낮은 곳의 적: 사거리 +1 / 높은 곳의 적: 사거리 −높이 차 &nbsp;|&nbsp; 나무·바위: 이동·공격이 막힘</div>
       <div id="mvBanner"></div>
       <div id="overlay" class="hidden"><div><h2 id="overlayText"></h2><button id="again">다시 설정하기</button></div></div>
     </div>
@@ -88,28 +230,28 @@
   <div id="hand"></div>
 </section>
 
-<script src="data/game_data.js?v=1228215539"></script>
-<script src="data/bg_pokemon.js?v=1228215539"></script>
-<script src="data/explore.js?v=1228215539"></script>
-<script src="data/special.js?v=1228215539"></script>
- <script src="js/sound.js?v=1228215539"></script>
-<script src="js/settings.js?v=1228215539"></script>
-<script src="js/rules.js?v=1228215539"></script>
-<script src="js/dice.js?v=1228215539"></script>
-<script src="js/fx.js?v=1228215539"></script>
-<script src="data/abilities.js?v=1228215539"></script>
-<script src="js/abilities.js?v=1228215539"></script>
-<script src="js/scene.js?v=1228215539"></script>
-<script src="js/events.js?v=1228215539"></script>
-<script src="js/showdown-anims.js?v=1228215539"></script>
-<script src="js/showdown-player.js?v=1228215539"></script>
-<script src="js/battle.js?v=1228215539"></script>
-<script src="js/cards.js?v=1228215539"></script>
-<script src="js/tactics.js?v=1228215539"></script>
-<script src="js/game.js?v=1228215539"></script>
-<script src="js/quick.js?v=1228215539"></script>
-<script src="js/ai.js?v=1228215539"></script>
-<script src="js/sound-hooks.js?v=1228215539"></script>
+<script src="data/game_data.js?v=1228231743"></script>
+<script src="data/bg_pokemon.js?v=1228231743"></script>
+<script src="data/explore.js?v=1228231743"></script>
+<script src="data/special.js?v=1228231743"></script>
+ <script src="js/sound.js?v=1228231743"></script>
+<script src="js/settings.js?v=1228231743"></script>
+<script src="js/rules.js?v=1228231743"></script>
+<script src="js/dice.js?v=1228231743"></script>
+<script src="js/fx.js?v=1228231743"></script>
+<script src="data/abilities.js?v=1228231743"></script>
+<script src="js/abilities.js?v=1228231743"></script>
+<script src="js/scene.js?v=1228231743"></script>
+<script src="js/events.js?v=1228231743"></script>
+<script src="js/showdown-anims.js?v=1228231743"></script>
+<script src="js/showdown-player.js?v=1228231743"></script>
+<script src="js/battle.js?v=1228231743"></script>
+<script src="js/cards.js?v=1228231743"></script>
+<script src="js/tactics.js?v=1228231743"></script>
+<script src="js/game.js?v=1228231743"></script>
+<script src="js/quick.js?v=1228231743"></script>
+<script src="js/ai.js?v=1228231743"></script>
+<script src="js/sound-hooks.js?v=1228231743"></script>
 <script>
 // 오프라인 실행(PWA): https 주소나 ?sw 를 붙인 localhost 에서만 서비스워커를 등록한다 (개발 중 캐시 방지)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || (location.hostname === 'localhost' && /[?&]sw\b/.test(location.search)))) {

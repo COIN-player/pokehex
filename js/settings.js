@@ -1,4 +1,4 @@
-// 설정 화면: 주사위 자동 굴리기 / 화면(카메라·미니맵) / 소리. 값은 이 기기(localStorage)에 저장된다.
+// 설정 화면: 속성 상성표 / 주사위 자동 굴리기 / 화면(카메라·미니맵) / 소리. 값은 이 기기(localStorage)에 저장된다.
 const Settings = (() => {
   const KEY = 'pkbg_settings_v1';
   const DEF = {
@@ -38,10 +38,31 @@ const Settings = (() => {
     ]],
   ];
 
+  // ---- 속성 상성표 (값은 전투 계산에 쓰는 CHART 그대로) ----
+  let view = 'main', picked = 'normal';
+  const MARK = { 2: '2', 0.5: '½', 0: '0', 1: '' };
+  const CLS = { 2: 'x2', 0.5: 'xh', 0: 'x0', 1: '' };
+  function chartHtml() {
+    const types = Object.keys(TYPE_KO);
+    const list = (mult, of) => types.filter(t => of(t) === mult).map(t => typeChip(t)).join('') || '<span class="tc-none">없음</span>';
+    const rows = (title, of, marks) => `<h4>${title}</h4>` + marks.map(([m, label]) => `<div class="tc-row"><b class="${CLS[m]}">${label}</b><div>${list(m, of)}</div></div>`).join('');
+    const head = t => `<i class="tc-type" style="background:${TYPE_COLOR[t]}" title="${TYPE_KO[t]}">${typeIcon(t)}<span>${TYPE_KO[t].slice(0, 2)}</span></i>`;
+    return `<div class="set-head"><h3>📊 속성 상성표</h3><span><button type="button" data-back>설정으로</button> <button type="button" data-close>닫기</button></span></div>` +
+      `<section><p>속성을 누르면 그 속성의 상성을 정리해 보여줍니다.</p><div class="tc-pick">${types.map(t => `<button type="button" data-type="${t}" class="${t === picked ? 'on' : ''}" style="background:${TYPE_COLOR[t]}">${typeIcon(t)}${TYPE_KO[t]}</button>`).join('')}</div></section>` +
+      `<section>${rows(`${TYPE_KO[picked]} 기술로 공격할 때`, d => typeMult(picked, [d]), [[2, '2배'], [0.5, '½배'], [0, '0배']])}` +
+      `${rows(`${TYPE_KO[picked]} 포켓몬이 공격받을 때`, a => typeMult(a, [picked]), [[2, '2배'], [0.5, '½배'], [0, '0배']])}</section>` +
+      `<section><h4>전체 표</h4><p>세로: 공격 기술 · 가로: 방어하는 포켓몬 · 빈칸은 1배. 속성이 2개인 포켓몬은 두 값을 곱합니다.</p>` +
+      `<div class="tc-wrap"><table class="tc-table"><tr><th></th>${types.map(d => `<th class="${d === picked ? 'on' : ''}">${head(d)}</th>`).join('')}</tr>` +
+      types.map(a => `<tr class="${a === picked ? 'on' : ''}"><th>${head(a)}</th>${types.map(d => { const m = typeMult(a, [d]); return `<td class="${CLS[m]}${d === picked ? ' col' : ''}" title="${TYPE_KO[a]} → ${TYPE_KO[d]}">${MARK[m]}</td>`; }).join('')}</tr>`).join('') +
+      '</table></div></section>';
+  }
+
   let el = null;
   const isOpen = () => !!el && !el.classList.contains('hidden');
   function render() {
+    if (view === 'chart') { el.innerHTML = `<div class="box small set-box chart">${chartHtml()}</div>`; return; }
     el.innerHTML = `<div class="box small set-box"><div class="set-head"><h3>⚙️ 설정</h3><button type="button" data-close>닫기</button></div>` +
+      '<button type="button" class="tc-open" data-chart>📊 속성 상성표 보기</button>' +
       GROUPS.map(([title, desc, rows]) => `<section><h4>${title}</h4>${desc ? `<p>${desc}</p>` : ''}${rows.map(([path, label, min, max]) =>
         min === undefined
           ? `<label><span>${label}</span><input type="checkbox" data-k="${path}" ${get(path) ? 'checked' : ''}></label>`
@@ -51,14 +72,19 @@ const Settings = (() => {
   function open() {
     if (!el) {
       el = document.createElement('div'); el.id = 'settings'; el.className = 'modal hidden'; document.body.appendChild(el);
-      el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-close]')) close(); });
+      el.addEventListener('click', e => {
+        if (e.target === el || e.target.closest('[data-close]')) return close();
+        const pick = e.target.closest('[data-type]'), nav = e.target.closest('[data-chart],[data-back]');
+        if (pick) { const box = el.firstChild, top = box.scrollTop; picked = pick.dataset.type; render(); el.firstChild.scrollTop = top; }
+        else if (nav) { view = nav.hasAttribute('data-chart') ? 'chart' : 'main'; render(); }
+      });
       el.addEventListener('input', e => {
         const i = e.target; if (!i.dataset.k) return;
         set(i.dataset.k, i.type === 'checkbox' ? i.checked : +i.value);
       });
       el.addEventListener('change', e => { if (e.target.dataset.k === 'sound.volume' || e.target.dataset.k === 'sound.on') Sfx.play('item'); });
     }
-    render(); el.classList.remove('hidden');
+    view = 'main'; render(); el.classList.remove('hidden');
   }
   const close = () => el && el.classList.add('hidden');
   // 설정 창이 열려 있으면 게임 단축키를 막는다
