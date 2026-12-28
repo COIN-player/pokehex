@@ -223,7 +223,8 @@ const Cards = (() => {
   };
   // ---- 진화 연출: 화면 가운데에서 실루엣이 빛나며 번갈아 깜빡이다가 새 모습으로 바뀐다 ----
   cd.evolve = function (fromId, toId, { onFlash } = {}) {
-    if (typeof simSpeed === 'function' && simSpeed() > 1) { if (onFlash) onFlash(); return Promise.resolve(); }
+    const off = typeof Settings !== 'undefined' && !Settings.get('view.evolution');   // 설정에서 진화 장면을 끈 경우
+    if (off || (typeof simSpeed === 'function' && simSpeed() > 1)) { if (onFlash) onFlash(); return Promise.resolve(); }
     const real = (f, ms) => window.setTimeout(f, ms);
     const wait = ms => new Promise(r => real(r, ms));
     const F = DEX[fromId], T = DEX[toId], color = TYPE_COLOR[T.types[0]] || '#fde047';

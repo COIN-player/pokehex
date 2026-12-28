@@ -3,7 +3,7 @@ const Settings = (() => {
   const KEY = 'pkbg_settings_v1';
   const DEF = {
     dice: { type: false, catch: false, tool: false, hit: true },   // true = 자동 굴리기
-    view: { battle: true, focus: true, followAI: true, minimap: true, miniOpacity: 60 },
+    view: { battle: true, evolution: true, focus: true, followAI: true, minimap: true, miniOpacity: 60 },
     sound: { on: true, volume: 70, cry: true, dice: true, skill: true, explore: true, evolve: true, ui: true },
   };
   const data = JSON.parse(JSON.stringify(DEF));
@@ -29,7 +29,7 @@ const Settings = (() => {
       ['dice.tool', '도구 주사위 (d6)'], ['dice.hit', '명중 주사위 (d20)'],
     ]],
     ['📷 화면', '', [
-      ['view.battle', '기술 배틀 화면'], ['view.focus', '차례인 포켓몬으로 화면 이동'], ['view.followAI', '컴퓨터가 움직일 때 따라가기'],
+      ['view.battle', '기술 배틀 화면'], ['view.evolution', '진화 장면 (끄면 바로 진화)'],['view.focus', '차례인 포켓몬으로 화면 이동'], ['view.followAI', '컴퓨터가 움직일 때 따라가기'],
       ['view.minimap', '미니맵 표시'], ['view.miniOpacity', '미니맵 진하기', 20, 100],
     ]],
     ['🔊 소리', '', [

@@ -21,6 +21,8 @@
 
   const evolve = Cards.evolve;
   Cards.evolve = (from, to, opts = {}) => {
+    if (!Settings.get('view.evolution'))   // 장면을 끄면 완료음과 울음소리만 낸다
+      return evolve(from, to, { ...opts, onFlash: () => { Sfx.play('evoDone'); Sfx.cry(to, .3); if (opts.onFlash) opts.onFlash(); } });
     Sfx.play('evoStart');
     return evolve(from, to, { ...opts, onFlash: () => { Sfx.play('evoFlash'); setTimeout(() => Sfx.play('evoDone'), 600); Sfx.cry(to, 1.5); if (opts.onFlash) opts.onFlash(); } });
   };
