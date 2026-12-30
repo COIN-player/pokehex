@@ -1,20 +1,4 @@
 // 간단한 컴퓨터 상대: 이동 가능한 모든 칸 × 모든 기술 × 조준 방향을 평가해 가장 좋은 행동을 고른다.
-// 거점 담당 배정: 우리 팀이 점령하지 못한 거점마다, 가장 가까운 (거점을 지키지 않는) 아군 한 마리를 보낸다. u 가 맡은 거점이 없으면 null.
-function aiPointGoal(u) {
-  if (!G.points.length) return null;
-  const free = G.units.filter(x => x.alive && x.team === u.team && !isCarrier(x) && !(pointAt(x.q, x.r) && pointOwner(pointAt(x.q, x.r)) === x.team));
-  const open = G.points.filter(p => pointOwner(p) !== u.team);
-  const pairs = [];
-  for (const x of free) for (const p of open) pairs.push([hexDist(x, p) - p.pts, x, p]);
-  pairs.sort((a, b) => a[0] - b[0]);
-  const usedU = new Set(), usedP = new Set();
-  for (const [, x, p] of pairs) {
-    if (usedU.has(x) || usedP.has(p)) continue;
-    usedU.add(x); usedP.add(p);
-    if (x === u) return p;
-  }
-  return null;
-}
 function aiAims(pos, mv) {
   if (!needsAim(mv)) return [null];
   if (mv.shape === 'circle') return circleCenters(G.board, pos, mv).map(t => ({ q: t.q, r: t.r }));
@@ -49,8 +33,6 @@ function aiScore(u, pos, mv, aim) {
     d *= hitChance(u, t, mv);
     let v = Math.min(d, t.hp) / t.stats.hp * 100 + (d >= t.hp ? 40 : 0);
     if (f.ailment && !t.status && f.ailChance) v += f.ailChance / 100 * 8;
-    if (!ally && isCarrier(t)) v += mv.contact ? 60 : 35;   // 유물 운반자를 우선 노린다 (밀어내면 떨어뜨린다)
-    if (!ally && tacticsOn() && G.relic.carrier && G.relic.carrier.team === t.team && pointAt(t.q, t.r)) v += mv.contact ? 40 : 15;   // 배달처를 지키는 상대를 밀어낸다
     s += ally ? -v * 1.4 : v;
   }
   if (f.selfDestruct) s -= 40 + 60 * (u.hp / u.stats.hp);
@@ -64,7 +46,6 @@ function aiBestAttack(u, positions) {
   for (const [k, pos] of positions) {
     const bonus = pos.h * 1.5;
     list.forEach((slot, i) => {
-      if (slot.pp <= 0) return;
       const mv = mvOf(slot);
       for (const aim of aiAims(pos, mv)) {
         const sc = aiScore(u, pos, mv, aim);
@@ -107,51 +88,45 @@ async function runAI(u, id) {
   // 퀵모드: HP 가 얼마 안 남았으면 가끔 교체한다
   if (isQuick() && !teamActed(u.team) && u.hp / u.stats.hp < 0.25 && benchOf(u.team).some(b => b.hp / b.stats.hp > 0.6) && Math.random() < 0.4) return swapOut();
 
-  // 유물: 운반/회수가 우선
-  const relic = aiRelicPlan(u);
+  await aiComeback(u, 'start');
   if (!ok()) return;
-  if (relic.go && relic.go !== key(u.q, u.r)) {
-    const w = doMove(u, relic.go);
-    if (w) { await w; await sleep(300); }
-    if (!ok()) return;
-  }
+  await aiPreCommand(u);
+  if (!ok()) return;
 
-  // 2) 공격 계획 (유물을 옮긴 뒤에는 그 자리에서만)
-  const reach = relic.go ? new Map([[key(u.q, u.r), { cost: 0 }]]) : reachable(G.board, G.units, u, G.turn.moveLeft);
+  // 2) 공격 계획
+  const reach = reachable(G.board, G.units, u, G.turn.moveLeft);
   const positions = [...reach.keys()].map(k => [k, G.board.tiles.get(k)]);
   let plan = aiBestAttack(u, positions);
-  const usedItem = false;
-
-  // 거점 위에 서 있으면 웬만해선 자리를 지킨다 (큰 이득이 있는 공격일 때만 떠난다)
-  const onPoint = G.points.length && (() => { const p = pointAt(u.q, u.r); return p && pointOwner(p) === u.team; })();
-  if (onPoint && plan.tile !== key(u.q, u.r) && plan.score <= 8) plan = aiBestAttack(u, [[key(u.q, u.r), G.board.tiles.get(key(u.q, u.r))]]);
   if (plan.score > 3) {
-    const cur = key(u.q, u.r);
-    const walking = plan.tile !== cur && doMove(u, plan.tile);
+    const walking = plan.tile !== key(u.q, u.r) && doMove(u, plan.tile);
     if (walking) { await walking; await sleep(300); }
-    if (!ok()) return;
   } else {
     // 적에게 접근 (높은 지형 선호)
     let bestK = null, bestV = 1e9;
-    const goal = onPoint ? null : relic.goal || aiPointGoal(u);   // 맡은 거점이 있으면 그쪽으로, 없으면 적에게 접근
     for (const [k, pos] of positions) {
-      if (onPoint && k !== key(u.q, u.r)) continue;
-      const v = goal ? hexDist(pos, goal) * 10 + nearestEnemyDist(u, pos) * 0.5 - pos.h * 0.5 + reach.get(k).cost * 0.1
-        : nearestEnemyDist(u, pos) * 10 - pos.h * 2 + reach.get(k).cost * 0.1;
+      const v = nearestEnemyDist(u, pos) * 10 - pos.h * 2 + reach.get(k).cost * 0.1;
       if (v < bestV) { bestV = v; bestK = k; }
     }
     const walking = bestK && bestK !== key(u.q, u.r) && doMove(u, bestK);
     if (walking) { await walking; await sleep(300); }
     if (!ok()) return;
-    if (!usedItem) {
-      const here = [[key(u.q, u.r), G.board.tiles.get(key(u.q, u.r))]];
-      plan = aiBestAttack(u, here);
-    }
+    plan = aiBestAttack(u, [[key(u.q, u.r), G.board.tiles.get(key(u.q, u.r))]]);
   }
   if (!ok()) return;
   if (plan.score > 3) {
     await resolveMove(u, plan.idx, plan.aim);
     await sleep(500);
+  }
+  if (!ok()) return;
+  if (await aiComeback(u, 'after') === 'chase' && ok()) {   // 추격: 한 번 더 이동·공격
+    const again = aiBestAttack(u, [...reachable(G.board, G.units, u, G.turn.moveLeft).keys()].map(k => [k, G.board.tiles.get(k)]));
+    if (again.score > 3) {
+      const walking = again.tile !== key(u.q, u.r) && doMove(u, again.tile);
+      if (walking) await walking;
+      if (!ok()) return;
+      await resolveMove(u, again.idx, again.aim);
+      await sleep(500);
+    }
   }
   if (!ok()) return;
   if (isQuick() && !teamActed(u.team)) { await explore(u, Math.random() < 0.5 ? 'tool' : 'move'); await sleep(900); if (!ok()) return; }

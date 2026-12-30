@@ -1,9 +1,9 @@
-// 설정 화면: 속성 상성표 / 주사위 자동 굴리기 / 화면(카메라·미니맵) / 소리. 값은 이 기기(localStorage)에 저장된다.
+// 설정 화면: 게임 규칙 / 속성 상성표 / 주사위 자동 굴리기 / 화면(카메라·미니맵) / 소리. 값은 이 기기(localStorage)에 저장된다.
 const Settings = (() => {
   const KEY = 'pkbg_settings_v1';
   const DEF = {
     dice: { type: false, catch: false, tool: false, hit: true },   // true = 자동 굴리기
-    view: { battle: true, evolution: true, focus: true, followAI: true, minimap: true, miniOpacity: 60 },
+    view: { battle: true, evolution: true, focus: true, followAI: true, minimap: true, miniOpacity: 85 },
     sound: { on: true, volume: 70, cry: true, dice: true, skill: true, explore: true, evolve: true, ui: true },
   };
   const data = JSON.parse(JSON.stringify(DEF));
@@ -57,11 +57,23 @@ const Settings = (() => {
       '</table></div></section>';
   }
 
+  // ---- 게임 규칙: 시작 화면의 규칙 카드를 그대로 가져온다 (문구는 index.html 한 곳에서 관리) ----
+  let ruleMode = 'strategy';
+  function rulesHtml() {
+    const ids = ruleMode === 'quick' ? ['quickInfo'] : SETUP.rule === 'free' ? ['exploreInfo', 'slotInfo'] : ['exploreInfo'];
+    const tab = (m, label) => `<button type="button" data-rule="${m}" class="${ruleMode === m ? 'on' : ''}">${label}</button>`;
+    return `<div class="set-head"><h3>📘 게임 규칙</h3><span><button type="button" data-back>설정으로</button> <button type="button" data-close>닫기</button></span></div>` +
+      `<div class="rule-tabs">${tab('strategy', '전략모드')}${tab('quick', '퀵모드')}</div>` +
+      ids.map(id => `<div class="rules">${document.getElementById(id).innerHTML}</div>`).join('');
+  }
+
   let el = null;
   const isOpen = () => !!el && !el.classList.contains('hidden');
   function render() {
+    if (view === 'rules') { el.innerHTML = `<div class="box small set-box chart">${rulesHtml()}</div>`; return; }
     if (view === 'chart') { el.innerHTML = `<div class="box small set-box chart">${chartHtml()}</div>`; return; }
     el.innerHTML = `<div class="box small set-box"><div class="set-head"><h3>⚙️ 설정</h3><button type="button" data-close>닫기</button></div>` +
+      '<button type="button" class="tc-open" data-rules>📘 게임 규칙 보기</button>' +
       '<button type="button" class="tc-open" data-chart>📊 속성 상성표 보기</button>' +
       GROUPS.map(([title, desc, rows]) => `<section><h4>${title}</h4>${desc ? `<p>${desc}</p>` : ''}${rows.map(([path, label, min, max]) =>
         min === undefined
@@ -74,9 +86,10 @@ const Settings = (() => {
       el = document.createElement('div'); el.id = 'settings'; el.className = 'modal hidden'; document.body.appendChild(el);
       el.addEventListener('click', e => {
         if (e.target === el || e.target.closest('[data-close]')) return close();
-        const pick = e.target.closest('[data-type]'), nav = e.target.closest('[data-chart],[data-back]');
+        const pick = e.target.closest('[data-type]'), nav = e.target.closest('[data-chart],[data-rules],[data-back]'), rule = e.target.closest('[data-rule]');
+        if (rule) { ruleMode = rule.dataset.rule; return render(); }
         if (pick) { const box = el.firstChild, top = box.scrollTop; picked = pick.dataset.type; render(); el.firstChild.scrollTop = top; }
-        else if (nav) { view = nav.hasAttribute('data-chart') ? 'chart' : 'main'; render(); }
+        else if (nav) { view = nav.hasAttribute('data-chart') ? 'chart' : nav.hasAttribute('data-rules') ? 'rules' : 'main'; ruleMode = isQuick() ? 'quick' : 'strategy'; render(); el.firstChild.scrollTop = 0; }
       });
       el.addEventListener('input', e => {
         const i = e.target; if (!i.dataset.k) return;

@@ -61,7 +61,7 @@ function renderSetup() {
       html += `<div class="mcard"><div class="mhead"><img src="${spr(d.id)}"><div><b>#${String(d.id).padStart(3, '0')} ${d.ko}</b>
         <div>${d.types.map(x => typeChip(x)).join('')}</div></div>
         <div class="mbtn"><button data-act="change" data-t="${t}" data-i="${i}">교체</button><button data-act="del" data-t="${t}" data-i="${i}">제거</button></div></div>
-        <div class="stline">HP ${hpOf(d.id)} · 공격 ${sg(BG[d.id].attack)} · 방어 ${sg(BG[d.id].defense)} · 스피드 ${sg(BG[d.id].speed)} (이동 ${CFG.MOVE_POINTS + BG[d.id].speed})</div>`;
+        <div class="stline">HP ${hpOf(d.id)} · 명중 ${sg(BG[d.id].attack)} · 방어 ${sg(BG[d.id].defense)} · 스피드 ${sg(BG[d.id].speed)} (이동 ${CFG.MOVE_POINTS + BG[d.id].speed})</div>`;
       for (let s = 0; s < SLOT_KIND.length; s++) {
         html += `<div class="slot"><span class="sl sl-${SLOT_KIND[s]}">${SLOT_LABEL[SLOT_KIND[s]]}</span>
           <select data-t="${t}" data-i="${i}" data-s="${s}">${moveOptions(m.dex, s, m.moves[s])}</select></div>`;
@@ -144,7 +144,7 @@ function bindSetup() {
 // ====================== 게임 상태 ======================
 let G = null;
 const UI = { mode: 'idle', move: null, item: null, hover: null, walking: null };
-const HEX = 34, HSTEP = 13, SZ = 66;
+const HEX = 34, HSTEP = 13, SZ = 96;   // SZ: 말판의 포켓몬 그림 크기 (그림 파일은 96x96, 둘레 여백 포함)
 const hexCenter = t => [HEX * SQ3 * (t.q + t.r / 2), HEX * 1.5 * t.r];
 const isHumanTeam = team => SETUP.mode === 'hot' || (SETUP.mode === 'ai' && team === 0);
 const isHuman = u => isHumanTeam(u.team);
@@ -181,14 +181,14 @@ async function startGame() {
   G = {
     board, units: [], round: 0, order: [], idx: -1, turn: null, log: [], over: false, turnId: 0, busy: true,
     bags: free ? [newBag(2), newBag(2)] : [newBag(0), newBag(0)], ff: SETUP.ff,
-    mdecks: {}, mdiscard: {}, pdecks: {}, drawnP: new Set(),
-    points: board.points || [], score: [0, 0], faintDraws: [0, 0],
-    tokens: quick ? null : [0, 0], relic: quick ? null : { q: 0, r: 0, carrier: null, away: false }, stats: { drops: 0, pickups: [0, 0], delivers: [0, 0], cmds: {} },
+    mdecks: {}, pdecks: {}, drawnP: new Set(),
+    kos: [0, 0], faintDraws: [0, 0],
+    tokens: quick ? null : [0, 0], stats: { cmds: {}, cards: {} },
   };
   UI.mode = 'idle'; UI.move = null; UI.item = null;
   $('#log').innerHTML = '';
   $('#overlay').classList.add('hidden');
-  buildDecks(); buildEventDeck();
+  buildDecks(); buildEventDeck(); buildComebackDeck();
   const cvc = SETUP.mode === 'cvc';
   TEAM_NAME.splice(0, 2, cvc ? '컴퓨터 1 (파랑)' : '플레이어 1 (파랑)', cvc ? '컴퓨터 2 (빨강)' : '플레이어 2 (빨강)');
   applySpeed();
@@ -215,7 +215,7 @@ async function startGame() {
       if (G !== my) return;
       // 시작 포켓몬의 기술: 속성을 고르고 그 속성 기술 카드 3장 중 1장을 배운다
       log(`${su.ko}이(가) 배울 기술을 찾는다!`, 'info');
-      await learnFromTop3(su, await chooseMoveType(su));
+      await learnFromTop3(su, await chooseMoveType(su), true);
       if (G !== my) return;
     }
   }
@@ -235,7 +235,7 @@ function makeUnit(team, dex, moves6, tile) {
   const d = DEX[dex], st = makeStats(dex);
   const u = {
     id: G.units.length, team, dex, ko: d.ko, types: d.types, stats: st, hp: st.hp, q: tile.q, r: tile.r,
-    slots: SLOT_KIND.map((_, i) => (moves6[i] ? { id: moves6[i], pp: MOVES[moves6[i]].pp } : null)),  // 슬롯 4칸 (0,1 공격 / 2,3 변화)
+    slots: SLOT_KIND.map((_, i) => (moves6[i] ? { id: moves6[i] } : null)),  // 슬롯 4칸 (0,1 공격 / 2,3 변화)
     status: null, slpT: 0, cnf: 0, stages: {}, alive: true, ab: abilityOf(dex),
     born: G.round || 0,   // 필드에 나온 라운드 (3라운드가 지나면 자동 진화)
     starter: !G.units.some(x => x.team === team),   // 팀의 시작 포켓몬 (표시용. 탐험 권한은 explorerOf = 살아 있는 첫 포켓몬)
@@ -247,13 +247,13 @@ function makeUnit(team, dex, moves6, tile) {
 const syncMoves = u => { u.moves = u.slots.filter(Boolean); };
 
 function buildDecks() {
-  for (const t of TYPE_DIE) { G.mdecks[t] = []; G.mdiscard[t] = []; G.pdecks[t] = []; }
+  for (const t of TYPE_DIE) { G.mdecks[t] = []; G.pdecks[t] = []; }
   [...MOVE_DECK].filter(id => !(isQuick() && quickUseless(id))).forEach(id => G.mdecks[MOVES[id].type].push(id));
   EXP.basic.forEach(id => DEX[id].types.forEach(t => G.pdecks[t].push(id)));  // 2속성 포켓몬은 두 덱에 모두 들어 있고, 뽑히면 둘 다에서 빠진다
   for (const t of TYPE_DIE) { shuffle(G.mdecks[t]); shuffle(G.pdecks[t]); }
 }
+// 실물 카드처럼: 가져간 기술 카드는 다시 나오지 않는다. 뽑았지만 고르지 않은 카드만 덱 맨 아래로 돌아간다
 function drawMove(t) {
-  if (!G.mdecks[t].length) G.mdecks[t] = shuffle(G.mdiscard[t].splice(0));
   return G.mdecks[t].pop() || null;  // 덱의 맨 위부터
 }
 const pokemonLeft = t => G.pdecks[t].some(id => !G.drawnP.has(id));
@@ -263,10 +263,10 @@ function drawPokemon(t) {
   return null;
 }
 
-// ---- 배울 기술의 속성 고르기 (시작 · 기술 얻기 · 기술 보급소 · 기술 교본 공통) ----
+// ---- 배울 기술의 속성 고르기 (시작 · 기술 · 기술 보급소 · 기술 교본 공통) ----
 // 사람은 18종 중에서 고르고(덱에 카드가 없는 속성은 비활성), 컴퓨터는 자속 보정을 받는 자기 속성을 고른다.
 async function chooseMoveType(u, title) {
-  const has = t => G.mdecks[t].length + G.mdiscard[t].length > 0;
+  const has = t => G.mdecks[t].length > 0;
   let type;
   if (isHumanTeam(u.team)) {
     const i = await askChoice(title || `${u.ko}: 배우고 싶은 기술의 속성을 고르세요`, TYPE_DIE.map(t => ({ label: TYPE_KO[t], color: TYPE_COLOR[t], disabled: !has(t) })), { sub: `${u.ko}의 속성: ${u.types.map(t => TYPE_KO[t]).join(' · ')}` });
@@ -314,7 +314,7 @@ async function rollTypeD20(team, valid, unit) {
 
 function unitMoves(u) {
   const base = u.moves;
-  if (base.every(m => MOVES[m.id].cls === 'status' || m.pp <= 0)) return [...base, { id: 'struggle', pp: Infinity, virtual: true }];
+  if (base.every(m => MOVES[m.id].cls === 'status')) return [...base, { id: 'struggle', virtual: true }];
   return base;
 }
 const mvOf = slot => MOVES[slot.id];
@@ -328,56 +328,29 @@ const unitAt = (q, r) => G.units.find(u => u.alive && u.q === q && u.r === r);
 const SLEEP_TURNS = 2;    // 잠듦·얼음으로 쉬는 차례의 최댓값
 const EVOLVE_ROUNDS = 3;   // 필드 위에 이 라운드 수 이상 있었던 포켓몬은 자동으로 진화한다
 const rollOrder = () => alive().map(u => [u, effSpeed(u) + Math.random() * 0.5]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-// ---- 점령 거점 ----
-const pointAt = (q, r) => G.points.find(p => p.q === q && p.r === r);
-const pointOwner = p => { const u = unitAt(p.q, p.r); return u ? u.team : -1; };
-async function scorePoints() {   // 라운드가 끝날 때: 거점 위에 서 있는 팀이 점수를 얻는다
-  const my = G;
-  for (const p of G.points) {
-    const team = pointOwner(p); if (team < 0) continue;
-    const holder = unitAt(p.q, p.r);
-    G.score[team] += p.pts;
-    log(`${p.icon} ${TEAM_NAME[team]}이(가) ${p.ko}을(를) 점령 중! +${p.pts}점`, 'good'); float(holder, `+${p.pts}점`, 'good');
-    if (p.id === 'depot') {
-      const item = toolOfD6(rnd(1, 6)); G.bags[team][item]++;
-      log(`📦 ${TEAM_NAME[team]}: 도구 보급소에서 ${ITEMS[item].ko}을(를) 얻었다!`, 'good');
-    } else if (p.id === 'tutor') {
-      log(`📚 ${TEAM_NAME[team]}: 기술 보급소! ${holder.ko}이(가) 기술을 배울 기회를 얻었다.`, 'good');
-      await learnFromTop3(holder, await chooseMoveType(holder));
-      if (G !== my) return;
-    }
-  }
-  log(`점수 ${G.score[0]} : ${G.score[1]} (목표 ${SCORE_WIN}점)`, 'info');
-  finishByScore();
-}
-// 점수가 목표에 닿았으면 게임을 끝낸다 (둘 다 닿았고 같으면 계속)
-function finishByScore() {
-  const [a, b] = G.score;
-  if (G.over || !G.points.length || (a < SCORE_WIN && b < SCORE_WIN) || a === b) return false;
-  const win = a > b ? 0 : 1;
-  G.over = true; log(`${TEAM_NAME[win]} 승리! (점수)`, 'round');
-  setTimeout(() => { $('#overlayText').textContent = `${TEAM_NAME[win]} 승리! (${G.round}라운드 · 점수 ${a} : ${b})`; Sfx.play('victory'); $('#overlay').classList.remove('hidden'); }, 600);
-  return true;
-}
-// 포켓몬을 쓰러뜨렸을 때의 점수: 최종 진화(메가 포함)는 2점, 그 밖에는 1점
-const koPoints = u => (stepsToFinal(u.dex) === 0 || isMega(u.dex) ? 2 : 1);
-function pointTurnStart(u) {   // 거점 위에서 턴을 시작하면 효과를 받는다
-  const p = G.points.length && pointAt(u.q, u.r); if (!p) return;
-  if (p.id === 'spring') { log(`💧 ${u.ko}은(는) 회복의 샘에서 쉬었다.`, 'good'); heal(u, Math.max(1, Math.round(u.stats.hp / 8))); }
-}
-
 function startRound() {
-  const my = G;
-  if (G.round > 0 && G.points.length) {
-    G.busy = true; renderAll();
-    return void scorePoints().catch(e => console.error(e)).then(() => { if (G !== my) return; G.busy = false; if (G.over) return renderAll(); beginRound(); });
-  }
   beginRound();
+}
+const shrinksAt = round => !isQuick() && round > 1 && (round - 1) % SHRINK_EVERY === 0 && G.board.radius > SHRINK_MIN;
+const shrinkSoon = () => shrinksAt(G.round + 1);
+// 바깥 고리를 없애고, 그 위에 있던 포켓몬은 가장 가까운 안쪽 빈 칸으로 옮긴다
+function shrinkMap() {
+  shrinkBoard(G.board);
+  const center = { q: 0, r: 0 };
+  for (const u of alive(0).concat(alive(1))) {
+    if (G.board.tiles.has(key(u.q, u.r))) continue;
+    const spot = [...G.board.tiles.values()].filter(t => !t.obs && !unitAt(t.q, t.r))
+      .sort((a, b) => hexDist(a, u) - hexDist(b, u) || hexDist(a, center) - hexDist(b, center))[0];
+    u.q = spot.q; u.r = spot.r; log(`${u.ko}은(는) 무너지는 외곽에서 안쪽으로 밀려났다.`, 'move');
+  }
+  log(`🌋 맵의 바깥 1칸이 사라졌다! (중심에서 ${G.board.radius + 1}칸)`, 'round');
+  fitBounds(); MINI.board = null; applyCam();
 }
 function beginRound() {
   const my = G;
   G.round++;
   G.teamActed = [false, false];   // 퀵모드: 플레이어 행동은 팀마다 라운드당 1회 (전략모드는 작전 토큰)
+  if (shrinksAt(G.round)) shrinkMap();
   tacticsRound();
   G.order = rollOrder();
   G.idx = -1;
@@ -404,7 +377,7 @@ async function autoEvolve() {
     if (u.dex === EEVEE) to = opts[rnd(0, opts.length - 1)];   // 이브이의 첫 진화는 무작위
     else if (opts.length > 1) {
       if (isHumanTeam(u.team)) {
-        const i = await askChoice(`${u.ko}이(가) 진화한다! 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${hpOf(id)} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
+        const i = await askChoice(`${u.ko}이(가) 진화한다! 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${hpOf(id)} · 명중 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
         to = opts[i];
       } else to = opts[rnd(0, opts.length - 1)];
     }
@@ -458,10 +431,8 @@ function nextTurn() {
   G.turnId++;
   G.turnAt = Date.now();
   abTurnStart(u);
-  pointTurnStart(u);
   if (isHuman(u)) { Sfx.play('turn'); Sfx.cry(u.dex, .15); }
-  u.brace = false;
-  const mp = Math.max(1, movePoints(u) - (isCarrier(u) ? TACTICS.relicSlow : 0));
+  const mp = Math.max(1, movePoints(u));
   G.turn = { unit: u, moveLeft: mp, moveMax: mp, acted: false, skipped: false, ended: false, id: G.turnId };
   UI.mode = 'move'; UI.move = null; UI.item = null;
   centerOn(u);
@@ -474,10 +445,9 @@ function nextTurn() {
   } else if (u.status === 'par' && chance(25, '마비')) {
     log(`${u.ko}은(는) 몸이 저려서 움직일 수 없다!`); skip = true;
   }
+  if (u.bound) { u.bound = false; log(`${u.ko}은(는) 속박의 사슬에 묶여 움직일 수 없다!`); skip = true; }
   if (u.cnf > 0) { u.cnf--; if (u.cnf === 0) log(`${u.ko}의 혼란이 풀렸다.`, 'good'); }
   if (skip) { G.turn.skipped = true; G.turn.moveLeft = 0; G.turn.acted = true; UI.mode = 'idle'; }
-  relicAfterMove(u);
-  if (G.over) return renderAll();
   renderAll();
   if (skip) { const id = G.turnId, my = G; sleep(1000).then(() => G === my && G.turnId === id && endTurn()); return; }
   if (!isHuman(u)) runAI(u, G.turnId);
@@ -491,11 +461,11 @@ function endTurn() {
   checkFaints();
   if (G.over) return renderAll();
   UI.mode = 'idle';
-  const faints = !isQuick() && (G.faintDraws[0] || G.faintDraws[1]);
+  const faints = !isQuick() && (G.faintDraws[0] || G.faintDraws[1]);   // 쓰러진 쪽은 역전 카드를 받는다
   if (faints || needReinforce()) {   // 쓰러진 쪽의 이벤트 카드, 쓰러진 자리에 대기 포켓몬을 내보낸 뒤 다음 차례
     const my = G; G.busy = true; renderAll();
     return void (async () => {
-      if (faints) await runFaintEvents();
+      if (faints) await runFaintDraws();
       if (G !== my || G.over) return;
       if (needReinforce()) await reinforce();
     })().catch(e => console.error(e)).then(() => { if (G !== my) return; G.busy = false; nextTurn(); });
@@ -512,7 +482,6 @@ function doMove(u, k) {
   const path = [];   // 지나가는 칸 (출발 칸 → 도착 칸)
   for (let c = k; c; c = reach.all.get(c).prev) path.unshift(G.board.tiles.get(c));
   u.q = t.q; u.r = t.r; G.turn.moveLeft -= r.cost;
-  relicAfterMove(u);
   return walk(u, path);   // 걷는 모션이 끝나면 resolve
 }
 
@@ -525,10 +494,10 @@ async function walk(u, path) {
   const hpR = u.hp / u.stats.hp, by = -SZ * 0.72;
   const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   g.setAttribute('class', 'walker'); g.style.pointerEvents = 'none';
-  g.innerHTML = `<ellipse cx="0" cy="6" rx="22" ry="9" fill="${TEAM_COLOR[u.team]}" opacity=".55" stroke="${TEAM_COLOR[u.team]}" stroke-width="2"/>
+  g.innerHTML = `<ellipse cx="0" cy="6" rx="26" ry="11" fill="${TEAM_COLOR[u.team]}" opacity=".55" stroke="${TEAM_COLOR[u.team]}" stroke-width="2"/>
     <g class="body"><image href="${spr(u.dex)}" x="${-SZ / 2}" y="${by}" width="${SZ}" height="${SZ}" style="image-rendering:pixelated"/>
-    <rect x="-20" y="${by - 2}" width="40" height="6" rx="2" fill="#111" opacity=".8"/>
-    <rect x="-19" y="${by - 1}" width="${38 * hpR}" height="4" rx="1.5" fill="${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"/></g>`;
+    <rect x="-20" y="${by + SZ * .14}" width="40" height="6" rx="2" fill="#111" opacity=".8"/>
+    <rect x="-19" y="${by + SZ * .14 + 1}" width="${38 * hpR}" height="4" rx="1.5" fill="${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"/></g>`;
   const body = g.querySelector('.body');
   const place = ([x, y], hop) => { g.setAttribute('transform', `translate(${x} ${y})`); body.setAttribute('transform', `translate(0 ${-hop})`); };
   G.busy = true; UI.walking = u;
@@ -611,21 +580,19 @@ function heal(u, n) {
 function checkFaints() {
   for (const u of G.units) {
     if (u.alive && u.hp <= 0) {
-      u.hp = 0; u.alive = false; relicDrop(u, '쓰러지며'); log(`${u.ko}은(는) 쓰러졌다!`, 'faint'); Fx.faint(u);
+      u.hp = 0; u.alive = false; log(`${u.ko}은(는) 쓰러졌다!`, 'faint'); Fx.faint(u);
       if (G.kos) G.kos[1 - u.team]++;
-      if (!isQuick()) G.faintDraws[u.team]++;   // 쓰러진 쪽은 이번 턴이 끝날 때 이벤트 카드를 뽑는다
-      if (G.points.length) { const kp = koPoints(u); G.score[1 - u.team] += kp; log(`${TEAM_NAME[1 - u.team]} +${kp}점 (${u.ko} 쓰러뜨림) · 점수 ${G.score[0]} : ${G.score[1]}`, 'good'); }
+      if (!isQuick()) G.faintDraws[u.team]++;   // 쓰러진 쪽은 이번 턴이 끝날 때 역전 카드를 받는다
     }
   }
-  if (finishByScore()) return;
   for (const t of [0, 1]) {
-    const koWin = G.kos && G.kos[1 - t] >= Math.min(QUICK.koWin, G.partySize[t]);
+    const koWin = isQuick() && G.kos[1 - t] >= Math.min(QUICK.koWin, G.partySize[t]);   // 전략모드는 상대를 모두 쓰러뜨려야 승리
     if (koWin || (alive(t).length === 0 && !benchOf(t).length)) {
       G.over = true;
       const win = 1 - t;
       log(`${TEAM_NAME[win]} 승리!`, 'round');
       setTimeout(() => {
-        $('#overlayText').textContent = `${TEAM_NAME[win]} 승리!` + (G.kos ? ` (${G.round}라운드 · 쓰러뜨린 수 ${G.kos[0]} : ${G.kos[1]})` : SETUP.mode === 'cvc' ? ` (${G.round}라운드 · 남은 포켓몬 ${alive(win).length}마리)` : ''); Sfx.play('victory');
+        $('#overlayText').textContent = `${TEAM_NAME[win]} 승리! (${G.round}라운드 · 쓰러뜨린 수 ${G.kos[0]} : ${G.kos[1]})`; Sfx.play('victory');
         $('#overlay').classList.remove('hidden');
       }, 600);
       break;
@@ -638,7 +605,11 @@ function hitTarget(user, t, mv) {
   if (user.team === t.team && user !== t && D === '텔레파시') { log(`${t.ko}은(는) 「텔레파시」로 아군의 공격을 피했다!`, 'good'); abShow(t, D); return; }
   if (abBlockByName(user, t, mv)) { abShow(t, D); return; }
   if (abAbsorb(user, t, mv, mt)) return;
-  if (!chance(hitChance(user, t, mv) * 100, '명중')) { log(`${t.ko}에게는 맞지 않았다!`); float(t, 'MISS', 'st'); Sfx.play('miss'); return; }
+  const rage = G.turn.rage && user === G.turn.unit && mv.cls !== 'status';   // 분노의 일격: 필중 + 피해 2배
+  Dice.twice = !!(G.turn.double && user === G.turn.unit);
+  const hit = rage || chance(hitChance(user, t, mv) * 100, '명중');
+  Dice.twice = false;
+  if (!hit) { log(`${t.ko}에게는 맞지 않았다!`); float(t, 'MISS', 'st'); Sfx.play('miss'); return; }
   if (mv.cls !== 'status') {
     let total = 0, eff = typeMult(mt, t.types), crits = 0, n = 1;
     const dice = [];
@@ -655,7 +626,8 @@ function hitTarget(user, t, mv) {
         if (r.bonus) dice.push(r.bonus.face === '0' ? '0' : `${r.bonus.face}${Math.abs(r.bonus.delta)}(d20=${r.bonus.d20})`);
       }
     }
-    if (t.brace) total = Math.max(1, Math.round(total * (1 - TACTICS.braceCut)));
+    if (rage) total *= 2;
+    if (t.veil && total > 0) { t.veil = false; log(`${t.ko}의 수호의 장막이 공격을 막았다!`, 'good'); float(t, '무효', 'st'); return; }
     total = Math.min(total, t.hp);
     if (D === '옹골참' && t.hp === t.stats.hp && total >= t.hp) {   // HP가 가득이면 한 번에 쓰러지지 않고 HP 6이 남는다
       total = t.hp - Math.min(6, t.hp - 1); abShow(t, D); log(`${t.ko}은(는) 「옹골참」으로 버텼다!`, 'good');
@@ -706,18 +678,15 @@ function hitTarget(user, t, mv) {
 }
 // 넉백: 공격자에서 멀어지는 방향으로 1칸. 뒤가 막혀 있으면(지형지물·다른 포켓몬·맵 끝) 밀려나지 않는다.
 function knockback(user, t) {
-  if (t.brace) { log(`${t.ko}은(는) 버티고 있어 밀려나지 않았다.`); return; }
   const d = dirToward(user, t); if (d == null) return;
   const nq = t.q + DIRS[d][0], nr = t.r + DIRS[d][1], tile = G.board.tiles.get(key(nq, nr));
   if (!tile || tile.obs || unitAt(nq, nr)) { log(`${t.ko}은(는) 뒤가 막혀 밀려나지 않았다.`); return; }
-  relicDrop(t, '밀려나며');
   t.q = nq; t.r = nr; log(`💥 ${t.ko}은(는) 1칸 밀려났다!`, 'move'); float(t, '넉백', 'st');
 }
 async function resolveMove(user, idx, aim) {
   if (G.busy) return;
   const my = G, slot = unitMoves(user)[idx], mv = mvOf(slot);
   G.busy = true;
-  if (!slot.virtual) slot.pp--;
   G.turn.acted = true;
   UI.mode = 'idle'; renderPanel();
   log(`${user.ko}의 ${mv.ko}!`, 'move');
@@ -738,7 +707,6 @@ async function resolveMove(user, idx, aim) {
       if (dest && !(dest.q === user.q && dest.r === user.r)) {
         const from = G.board.tiles.get(key(user.q, user.r));
         user.q = dest.q; user.r = dest.r;
-        relicAfterMove(user);
         log(`${user.ko}은(는) ${tg.ko} 앞으로 돌진했다!`, 'move');
         renderAll();
         if (typeof Fx.dash === 'function') await Fx.dash(from, dest);
@@ -767,14 +735,21 @@ async function resolveMove(user, idx, aim) {
     // 명중 주사위를 직접 굴리는 설정이면 대상마다 주사위를 누른 뒤 판정한다 (끝날 때까지 다른 조작 금지)
     const manualHit = isHumanTeam(user.team) && DiceFx.enabled && !DiceFx.fast && !Settings.get('dice.hit');
     for (const t of targets) {
-      if (manualHit) {
-        const v = rnd20(), need = Math.round(hitChance(user, t, mv) * 100 / 5);
-        DiceFx.manual = true; await DiceFx.hitRoll(v, need, `${user.ko} → ${t.ko}`);
+      if (manualHit && !(G.turn.rage && mv.cls !== 'status')) {
+        let v = rnd20(); const need = Math.round(hitChance(user, t, mv) * 100 / 5);
+        DiceFx.manual = true; await DiceFx.hitRoll(v, need, `${user.ko} → ${t.ko}${G.turn.double ? ' (1번째)' : ''}`);
         if (G !== my) return Battle.close();
+        if (G.turn.double && v < 21 - need) {   // 더블: 첫 번째가 빗나가면 한 번 더
+          const w = rnd20(); DiceFx.manual = true; await DiceFx.hitRoll(w, need, `${user.ko} → ${t.ko} (2번째)`);
+          if (G !== my) return Battle.close();
+          v = Math.max(v, w);
+        }
         Dice.forced = v;
       }
       hitTarget(user, t, mv); Dice.forced = null;
     }
+    if (mv.cls !== 'status') G.turn.rage = false;
+    G.turn.double = false;
     G.busy = false;
     if (f.selfDestruct) { user.hp = 0; }
   }
@@ -823,7 +798,7 @@ async function useItem(user, itemId, target) {
       to = opts[0];
       if (opts.length > 1) {
         if (isHumanTeam(user.team)) {
-          const i = await askChoice(`${target.ko}의 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${isEeveelution(target.dex) ? eeveeHp(id, (target.eevee ? target.eevee.changes : 0) + 1) : hpOf(id)} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
+          const i = await askChoice(`${target.ko}의 진화 형태를 고르세요`, opts.map(id => ({ label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]], sub: `HP ${isEeveelution(target.dex) ? eeveeHp(id, (target.eevee ? target.eevee.changes : 0) + 1) : hpOf(id)} · 명중 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}` })), { col: true });
           to = opts[i];
         } else to = opts[rnd(0, opts.length - 1)];
       }
@@ -856,15 +831,16 @@ async function useItem(user, itemId, target) {
 // ====================== 탐험 ======================
 // 탐험은 공격과 같은 '턴당 1회 행동'이며 두 가지 중 하나를 고른다.
 //  · 포켓몬 탐험(mode='pokemon'): 탐험 권한 포켓몬은 조우 판정 d6, 나머지는 특수 이벤트 카드
-//  · 도구 얻기(mode='tool'): 도구 주사위 d6
-//  · 기술 얻기(mode='move'): 속성을 골라 → 그 속성의 기술 카드
+//  · 도구(mode='tool'): 도구 주사위 d6
+//  · 기술(mode='move'): 속성을 골라 → 그 속성의 기술 카드
 // 새 포켓몬을 더 데려올 수 있는가 (쓰러진 포켓몬 포함 6마리 미만 + 카드 덱에 남아 있음)
 const canFindPokemon = team => G.units.filter(x => x.team === team).length < 6 && TYPE_DIE.some(pokemonLeft);
 
 async function explore(u, mode = 'tool') {
   if (G.busy || teamActed(u.team) || G.over) return;
   const main = canExplore(u);
-  const cmd = mode === 'pokemon' ? (main ? 'pokemon' : 'event') : mode;
+  const cmd = mode;
+  if (mode === 'pokemon' && !main) return;   // 더 데려올 수 없으면 포켓몬 탐험 불가 (이벤트 탐험은 언제든 가능)
   if (!isQuick() && !canCmd(u, cmd)) return;
   G.busy = true; UI.mode = 'idle';
   if (isQuick()) G.teamActed[u.team] = true; else { payCmd(u, cmd); G.stats.cmds[cmd] = (G.stats.cmds[cmd] || 0) + 1; }
@@ -872,13 +848,13 @@ async function explore(u, mode = 'tool') {
   const my = G;
   try {
     await Scene.start(u, TEAM_NAME[u.team] + ' · 주사위를 굴려 보자!');
-    if (mode === 'pokemon') {
+    if (mode === 'pokemon' || mode === 'event') {
       await Scene.rustle(1000);
-      log(`🧭 ${u.ko}의 ${main ? '포켓몬' : '이벤트'} 탐험!`, 'move');
-      await (main ? explorePokemon(u) : exploreEvent(u));
+      log(`🧭 ${u.ko}의 ${mode === 'pokemon' ? '포켓몬' : '이벤트'} 탐험!`, 'move');
+      await (mode === 'pokemon' ? explorePokemon(u) : exploreEvent(u));
     } else {
       await Scene.rustle(1000);
-      log(`🧭 ${u.ko}의 ${mode === 'tool' ? '도구' : '기술'} 얻기 탐험!`, 'move');
+      log(`🧭 ${u.ko}의 ${mode === 'tool' ? '도구' : '기술'} 탐험!`, 'move');
       await (mode === 'tool' ? exploreTool(u) : exploreMove(u));
     }
   } finally {
@@ -920,8 +896,13 @@ async function exploreMove(u) {
 }
 
 // 속성 type 의 기술 덱 맨 위 3장 중 1장을 골라 배운다 (나머지는 덱 맨 아래로). 시작 포켓몬·기술 보급소에서 쓴다.
-async function learnFromTop3(u, type) {
-  const cards = []; for (let i = 0; i < 3; i++) { const id = drawMove(type); if (id) cards.push(id); }
+async function learnFromTop3(u, type, starting) {
+  const cards = [], skipped = [];
+  while (cards.length < 3) {
+    const id = drawMove(type); if (!id) break;
+    if (starting && (isBuff(MOVES[id]) || u.slots.some(s => s && s.id === id))) skipped.push(id); else cards.push(id);   // 시작 기술에는 버프형·이미 가진 기술을 주지 않는다
+  }
+  skipped.forEach(id => G.mdecks[type].unshift(id));
   if (!cards.length) return log('그 속성의 기술 카드가 더 없다.');
   const val = id => { const m = MOVES[id]; return m.cls === 'status' ? statusScore(m) * 8 : attackScore(u.dex, m); };
   let pick;
@@ -930,33 +911,35 @@ async function learnFromTop3(u, type) {
     const i = await askChoice(`${u.ko}: ${TYPE_KO[type]} 기술 덱 맨 위 ${cards.length}장 — 1장을 고르세요`, opts, { col: true }); pick = i < cards.length ? cards[i] : null;
   } else pick = cards.slice().sort((a, b) => val(b) - val(a))[0];
   cards.filter(id => id !== pick).forEach(id => G.mdecks[type].unshift(id));
-  if (pick) await learnMove(u, pick);
+  if (pick) await learnMove(u, pick, starting);
 }
 // 얻은 기술 카드를 슬롯에 넣는다. 슬롯 종류(공격/변화/자유)는 유지되므로 카드 종류에 맞는 슬롯만 교체 가능.
-async function learnMove(u, id) {
+async function learnMove(u, id, starting) {
+  // 시작할 때 고른 변화기는 교체가 아니라 빈 변화 칸에 추가한다
+  const addOnly = starting && MOVES[id].cls === 'status' && u.slots.some((s, i) => !s && slotAllows(i, MOVES[id]));
+  const allows = i => slotAllows(i, MOVES[id]) && !(addOnly && u.slots[i]);
   const mv = MOVES[id];
   const value = m => (m.cls === 'status' ? statusScore(m) * 8 : attackScore(u.dex, m));
   let slot = -1;
   if (isHumanTeam(u.team)) {
     const opts = u.slots.map((s, i) => ({
       label: `[${SLOT_LABEL[SLOT_KIND[i]]}] ${s ? MOVES[s.id].ko : '(비어 있음)'}`,
-      sub: s ? moveSummary(MOVES[s.id]) : '', color: s ? TYPE_COLOR[MOVES[s.id].type] : '#555', disabled: !slotAllows(i, mv),
+      sub: s ? moveSummary(MOVES[s.id]) : '', color: s ? TYPE_COLOR[MOVES[s.id].type] : '#555', disabled: !allows(i),
     }));
     opts.push({ label: '카드 버리기', sub: '기술을 배우지 않는다', color: '#888' });
-    const i = await askChoice(`${u.ko}: 새 기술 카드 — 교체할 슬롯을 고르세요`, opts, { col: true, sub: `${moveSummary(mv)}\n${fxText(mv)}` });
+    const i = await askChoice(`${u.ko}: 새 기술 카드 — ${addOnly ? '추가할 빈 칸' : '교체할 슬롯'}을 고르세요`, opts, { col: true, sub: `${moveSummary(mv)}\n${fxText(mv)}` });
     slot = i >= u.slots.length ? -1 : i;
   } else {
     let best = SIG_MOVES.has(id) ? -Infinity : 0;   // 전용기는 그 종류에서 가장 약한 기술과 바꿔서라도 배운다
     u.slots.forEach((s, i) => {
-      if (!slotAllows(i, mv)) return;
+      if (!allows(i)) return;
       const gain = value(mv) - (s ? value(MOVES[s.id]) : -1);
       if (gain > best) { best = gain; slot = i; }
     });
   }
-  if (slot < 0) { if (!SIG_MOVES.has(id)) G.mdiscard[mv.type].push(id); return log(`${u.ko}은(는) ${mv.ko}을(를) 배우지 않았다.`); }
+  if (slot < 0) { return log(`${u.ko}은(는) ${mv.ko}을(를) 배우지 않았다.`); }
   const old = u.slots[slot];
-  if (old && !SIG_MOVES.has(old.id)) G.mdiscard[MOVES[old.id].type].push(old.id);
-  u.slots[slot] = { id, pp: mv.pp }; syncMoves(u);
+  u.slots[slot] = { id }; syncMoves(u);
   log(`${u.ko}은(는) ${mv.ko}을(를) ${old ? MOVES[old.id].ko + ' 대신 ' : ''}배웠다! [${SLOT_LABEL[SLOT_KIND[slot]]} 슬롯]`, 'good');
   float(u, '기술 습득', 'good');
 }
@@ -1035,13 +1018,16 @@ function decorHtml(t, cx, cy, hasUnit) {
   return s ? `<g class="decor" pointer-events="none">${s}</g>` : '';
 }
 
-function buildSvg() {
+function fitBounds() {   // 맵 전체가 차지하는 화면 범위
   const ts = [...G.board.tiles.values()];
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   ts.forEach(t => { const [x, y] = hexCenter(t); x0 = Math.min(x0, x - HEX); x1 = Math.max(x1, x + HEX); y0 = Math.min(y0, y - HEX - CFG.MAX_H * HSTEP - SZ * 0.9); y1 = Math.max(y1, y + HEX + 4); });
   CAM.full = { x: x0 - 10, y: y0, w: x1 - x0 + 20, h: y1 - y0 + 10 };
   const svg = $('#svg'), cw = svg.clientWidth || 800, ch = svg.clientHeight || 600;
   CAM.fitW = Math.max(CAM.full.w, CAM.full.h * cw / ch);
+}
+function buildSvg() {
+  fitBounds();
   CAM.scale = Math.max(1, CAM.fitW / 1100);  // 큰 맵은 처음부터 확대해서 시작 (휠: 줌, 드래그: 이동)
   CAM.cx = CAM.full.x + CAM.full.w / 2; CAM.cy = CAM.full.y + CAM.full.h / 2;
   CAM.userW = 0; CAM.anim++; MINI.board = null;
@@ -1096,13 +1082,35 @@ function miniSetup() {
   MINI.cv.addEventListener('pointermove', e => { if (down) go(e); });
   ['pointerup', 'pointercancel'].forEach(n => MINI.cv.addEventListener(n, () => { down = false; }));
 }
+// 미니맵용 포켓몬 그림: 원본의 투명 여백을 잘라낸 영역을 한 번만 구해 둔다
+const MINI_IMG = new Map();
+function miniSprite(dex) {
+  const src = spr(dex);
+  let m = MINI_IMG.get(src);
+  if (m) return m.ready ? m : null;
+  m = { img: new Image(), ready: false, box: null }; MINI_IMG.set(src, m);
+  m.img.onload = () => {
+    const w = m.img.width, h = m.img.height; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    try {
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.drawImage(m.img, 0, 0);
+      const d = x.getImageData(0, 0, w, h).data;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (d[(j * w + i) * 4 + 3] > 20) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); }
+    } catch (_) {}
+    if (x1 < x0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+    const s = Math.max(x1 - x0, y1 - y0) + 1;   // 정사각형으로 자른다
+    m.box = [(x0 + x1 + 1 - s) / 2, (y0 + y1 + 1 - s) / 2, s]; m.ready = true; drawMini();
+  };
+  m.img.src = src;
+  return null;
+}
 function drawMini() {
   if (!G || !G.board || !CAM.full) return;
   miniSetup(); MINI.el.style.display = Settings.get('view.minimap') ? '' : 'none';
   if (MINI.off || !Settings.get('view.minimap')) return;
   const f = CAM.full, small = window.innerWidth <= 820, dpr = window.devicePixelRatio || 1;
-  let cssW = small ? 124 : 210, cssH = cssW * f.h / f.w;
-  const maxH = small ? 104 : 190; if (cssH > maxH) { cssW *= maxH / cssH; cssH = maxH; }
+  let cssW = small ? 140 : 250, cssH = cssW * f.h / f.w;
+  const maxH = small ? 120 : 230; if (cssH > maxH) { cssW *= maxH / cssH; cssH = maxH; }
   const W = Math.round(cssW * dpr), H = Math.round(cssH * dpr), cv = MINI.cv;
   if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px'; MINI.board = null; }
   const k = W / f.w, px = x => (x - f.x) * k, py = y => (y - f.y) * k;
@@ -1116,14 +1124,16 @@ function drawMini() {
     }
   }
   const c = cv.getContext('2d'); c.clearRect(0, 0, W, H); c.drawImage(MINI.base, 0, 0);
-  const act = G.turn && G.turn.unit, R = Math.max(3.2 * dpr, HEX * k * 0.95);
-  for (const u of G.units) {
+  const act = G.turn && G.turn.unit, R = (small ? 9 : 12) * dpr;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const u of G.units.slice().sort((a, b) => (a === act) - (b === act))) {   // 지금 차례인 포켓몬을 맨 위에
     if (!u.alive) continue;
     const t = G.board.tiles.get(key(u.q, u.r)); if (!t) continue;
-    const [x, y] = at(t), foe = act && u.team !== act.team, rr = foe ? R * 1.15 : R;
-    c.beginPath(); c.arc(x, y, rr, 0, Math.PI * 2); c.fillStyle = TEAM_COLOR[u.team]; c.fill();
-    c.lineWidth = 1.4 * dpr; c.strokeStyle = foe ? '#fff' : '#111'; c.stroke();
-    if (u === act) { c.beginPath(); c.arc(x, y, rr + 3 * dpr, 0, Math.PI * 2); c.lineWidth = 2 * dpr; c.strokeStyle = '#fde047'; c.stroke(); }
+    const [x, y] = at(t);
+    c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2); c.fillStyle = TEAM_COLOR[u.team]; c.fill();
+    c.lineWidth = (u === act ? 2.5 : 1.2) * dpr; c.strokeStyle = u === act ? '#fde047' : '#fff'; c.stroke();
+    const m = miniSprite(u.dex);
+    if (m) { const [sx, sy, s] = m.box, d = R * 2.1; c.drawImage(m.img, sx, sy, s, s, x - d / 2, y - d / 2, d, d); }
   }
   const { w, h } = camSize();
   c.lineWidth = 1.5 * dpr; c.strokeStyle = '#fff'; c.strokeRect(px(CAM.cx - w / 2), py(CAM.cy - h / 2), w * k, h * k);
@@ -1184,6 +1194,7 @@ function bindCamera() {
 function renderBoard() {
   const ts = [...G.board.tiles.values()].sort((a, b) => a.r - b.r || a.q - b.q);
   const act = G.turn && G.turn.unit;
+  const doomed = shrinkSoon();
   let s = '';
   for (const t of ts) {
     const [cx, cy0] = hexCenter(t), cy = cy0 - t.h * HSTEP, k = key(t.q, t.r);
@@ -1202,33 +1213,23 @@ function renderBoard() {
     s += `<polygon class="top" data-k="${k}" points="${pts}" fill="${TOP[t.h]}"/>`;
     if (shade) s += `<polygon class="shade" points="${pts}" style="pointer-events:none"/>`;
     s += decorHtml(t, cx, cy, !!unitAt(t.q, t.r));
-    const pt = G.points.length && pointAt(t.q, t.r);
-    if (pt) {   // 점령 거점: 점령 중인 팀의 색으로 테두리가 바뀐다
-      const ow = pointOwner(pt), col = ow < 0 ? '#facc15' : TEAM_COLOR[ow];
-      s += `<polygon points="${pts}" fill="${col}" fill-opacity=".18" stroke="${col}" stroke-width="3.5" stroke-dasharray="7 4" style="pointer-events:none"/>`;
-      if (!unitAt(t.q, t.r)) s += `<text x="${cx}" y="${cy + 8}" text-anchor="middle" font-size="24" style="pointer-events:none">${pt.icon}</text>`;
-      else s += `<text x="${cx + 24}" y="${cy - 12}" text-anchor="middle" font-size="16" style="pointer-events:none">${pt.icon}</text>`;
-    }
-    if (G.relic && !G.relic.away) {
-      const c = G.relic.carrier;
-      if (c && canDeliver(c.team, t, c)) s += `<polygon points="${pts}" fill="${TEAM_COLOR[c.team]}" fill-opacity=".16" style="pointer-events:none"/>`;
-      if (!c && t.q === G.relic.q && t.r === G.relic.r) s += `<polygon points="${pts}" fill="#f59e0b" fill-opacity=".25" stroke="#f59e0b" stroke-width="3.5" style="pointer-events:none"/><text x="${unitAt(t.q, t.r) ? cx + 24 : cx}" y="${cy + 8}" text-anchor="middle" font-size="24" style="pointer-events:none">${RELIC_ICON}</text>`;
-    }
     if (t.h) s += `<text class="hnum" x="${cx}" y="${cy + 4}">${t.h}</text>`;
+    if (doomed && hexDist({ q: 0, r: 0 }, t) === G.board.radius) s += `<polygon points="${pts}" fill="#ef4444" opacity=".35" style="pointer-events:none"/>`;
     s += `<polygon class="hl" id="hl_${t.q}_${t.r}" data-k="${k}" points="${pts}"/>`;
     const u = unitAt(t.q, t.r);
     if (u && u !== UI.walking) {
       const isAct = act === u;
-      const by = cy - SZ * 0.72, hpR = u.hp / u.stats.hp;
+      const by = cy - SZ * 0.72, top = by + SZ * 0.14, hpR = u.hp / u.stats.hp;   // top: HP 바·배지 높이
       s += `<g class="unit ${isAct ? 'act' : ''}" data-k="${k}">
-        <ellipse cx="${cx}" cy="${cy + 6}" rx="22" ry="9" fill="${TEAM_COLOR[u.team]}" opacity=".55" stroke="${TEAM_COLOR[u.team]}" stroke-width="2"/>
-        <image href="${spr(u.dex)}" x="${cx - SZ / 2}" y="${by}" width="${SZ}" height="${SZ}" style="image-rendering:pixelated"/>
-        <rect x="${cx - 20}" y="${by - 2}" width="40" height="6" rx="2" fill="#111" opacity=".8"/>
-        <rect x="${cx - 19}" y="${by - 1}" width="${38 * hpR}" height="4" rx="1.5" fill="${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"/>
-        ${u.status ? `<text class="badge" x="${cx + 22}" y="${by + 6}">${ST_KO[u.status]}</text>` : ''}
-        ${u.cnf > 0 ? `<text class="badge" x="${cx + 22}" y="${by + 18}">혼란</text>` : ''}
-        ${isCarrier(u) ? `<text x="${cx - 24}" y="${by + 14}" text-anchor="middle" font-size="20">${RELIC_ICON}</text>` : ''}
-        ${u.brace ? `<text x="${cx - 24}" y="${by + 34}" text-anchor="middle" font-size="16">🛡</text>` : ''}
+        <ellipse cx="${cx}" cy="${cy + 6}" rx="26" ry="11" fill="${TEAM_COLOR[u.team]}" opacity=".55" stroke="${TEAM_COLOR[u.team]}" stroke-width="2"/>
+        <image href="${spr(u.dex)}" x="${cx - SZ / 2}" y="${by}" width="${SZ}" height="${SZ}" style="image-rendering:pixelated;pointer-events:none"/>
+        <ellipse cx="${cx}" cy="${cy - 14}" rx="24" ry="28" fill="transparent"/>
+        <rect x="${cx - 20}" y="${top}" width="40" height="6" rx="2" fill="#111" opacity=".8"/>
+        <rect x="${cx - 19}" y="${top + 1}" width="${38 * hpR}" height="4" rx="1.5" fill="${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"/>
+        ${u.status ? `<text class="badge" x="${cx + 28}" y="${top + 8}">${ST_KO[u.status]}</text>` : ''}
+        ${u.cnf > 0 ? `<text class="badge" x="${cx + 28}" y="${top + 20}">혼란</text>` : ''}
+        ${u.veil ? `<text x="${cx - 30}" y="${top + 16}" text-anchor="middle" font-size="18">🔰</text>` : ''}
+        ${u.bound ? `<text x="${cx + 28}" y="${top + 34}" text-anchor="middle" font-size="18">⛓️</text>` : ''}
       </g>`;
     }
     s += `</g>`;
@@ -1308,7 +1309,7 @@ function paintOverlay() {
   if (!gp) { gp = document.createElementNS('http://www.w3.org/2000/svg', 'g'); gp.id = 'gPrev'; gp.style.pointerEvents = 'none'; $('#svg').appendChild(gp); }
   const cs = camSize(), sc = Math.max(1, Math.min(2.6, cs.w / cs.cw * 0.95));   // 맵을 멀리서 봐도 라벨이 읽히도록 확대 배율에 맞춰 키운다
   gp.innerHTML = prev.map(({ x, lab, cls }) => {
-    const tl = G.board.tiles.get(key(x.q, x.r)), [px, py0] = hexCenter(tl), py = py0 - tl.h * HSTEP - SZ * 0.95, w = lab.length * 9 + 16;
+    const tl = G.board.tiles.get(key(x.q, x.r)), [px, py0] = hexCenter(tl), py = py0 - tl.h * HSTEP - SZ * 0.72, w = lab.length * 9 + 16;
     return `<g class="pvl ${cls}" transform="translate(${px} ${py}) scale(${sc})"><rect x="${-w / 2}" y="-14" width="${w}" height="22" rx="11"/><text x="0" y="2">${lab}</text></g>`;
   }).join('');
   G.board.tiles.forEach(t => {
@@ -1322,7 +1323,7 @@ function stageText(u) {
   const a = Object.entries(u.stages).filter(([, v]) => v).map(([k, v]) => `${STAT_KO[k]}${v > 0 ? '+' : ''}${v}`);
   return a.join(' ');
 }
-// 포켓몬 정보 카드: 이름·타입 / HP / 특성명 / 공격·방어·스피드만 보여 준다
+// 포켓몬 정보 카드: 이름·타입 / HP / 특성명 / 명중·방어·스피드만 보여 준다
 function unitCard(u, detailed) {
   const hpR = u.hp / u.stats.hp, A = ab(u);
   const st = (n, v) => `<span class="us"><i>${n}</i><b class="${v > 0 ? 'up' : v < 0 ? 'dn' : ''}">${sg(v)}</b></span>`;
@@ -1330,13 +1331,13 @@ function unitCard(u, detailed) {
     <div class="un"><b style="color:${TEAM_COLOR[u.team]}">${u.ko}</b> ${u.types.map(x => typeChip(x)).join('')}</div>
     <div class="hpline"><div class="hpbar"><i style="width:${hpR * 100}%;background:${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"></i></div><span class="hpt">HP ${u.hp}/${u.stats.hp}</span></div>
     <div class="uab">${A ? `특성 <b title="${abText(A)}">${A}</b>` : ''}</div>
-    <div class="ustats">${st('공격', effAttack(u))}${st('방어', effDefense(u))}${st('스피드', effSpeed(u))}</div>
+    <div class="ustats">${st('명중', effAttack(u))}${st('방어', effDefense(u))}${st('스피드', effSpeed(u))}</div>
   </div></div>`;
 }
 function renderPanel() {
   const t = G.turn, u = t.unit, human = isHuman(u) && !G.over && !t.ended;
-  $('#round').textContent = `라운드 ${G.round}` + (G.points.length ? ` · 점수 ${G.score[0]} : ${G.score[1]} (${SCORE_WIN}점)` : '');
-  $('#round').title = G.points.map(p => `${p.icon} ${p.ko}: ${p.text}`).join('\n');
+  $('#round').textContent = `라운드 ${G.round}` + (isQuick() ? '' : ` · 남은 포켓몬 ${alive(0).length} : ${alive(1).length}${shrinkSoon() ? ' · ⚠️ 다음 라운드 외곽 소멸' : ''}`);
+  $('#round').title = '';
   $('#order').innerHTML = G.order.map((x, i) => x.benched ? '' : `<span class="oi ${i === G.idx ? 'cur' : ''} ${!x.alive ? 'dead' : i < G.idx || x.waitFor ? 'done' : ''}" style="border-color:${TEAM_COLOR[x.team]}" title="${x.ko} (클릭: 상세 데이터)" data-uid="${x.id}"><img src="${spr(x.dex)}"></span>`).join('');
   $('#active').innerHTML = unitCard(u, true) +
     `<div class="mpline">이동력 <b>${t.moveLeft}</b>/${t.moveMax} · 공격 <b>${t.acted ? '사용함' : '가능'}</b> · ${isQuick() ? `우리 팀 행동 <b>${teamActed(u.team) ? '사용함' : '가능'}</b>` : `작전 토큰 <b>${G.tokens[u.team]}</b>개${t.cmd ? ' (이번 턴 명령함)' : ''}`}</div>`;
@@ -1345,13 +1346,18 @@ function renderPanel() {
   const bagTotal = Object.values(G.bags[u.team]).reduce((a, b) => a + b, 0);
   bm.disabled = dis || t.moveLeft <= 0; ba.disabled = dis || t.acted;
   const ce = canExplore(u), bp = $('#bExploreP'), bxt = $('#bExploreT'), bxm = $('#bExploreM');
-  bp.textContent = ce ? '포켓몬 탐험' : '이벤트 탐험'; bp.title = ce ? '' : '더 데려올 포켓몬이 없어 특수 이벤트 카드를 얻습니다';
-  bp.disabled = dis || (isQuick() ? teamActed(u.team) : !canCmd(u, ce ? 'pokemon' : 'event')); bxt.disabled = bxm.disabled = dis || (isQuick() ? teamActed(u.team) : !canCmd(u, 'tool'));
-  if (!isQuick()) { bp.textContent = `${ce ? '탐험' : '이벤트'} (${TACTICS.cost[ce ? 'pokemon' : 'event']})`; }
-  bxt.textContent = '도구 얻기' + (isQuick() ? '' : ' (1)'); bxm.textContent = '기술 얻기' + (isQuick() ? '' : ' (1)');
-  for (const [sel, id] of [['#bCharge', 'charge'], ['#bBrace', 'brace'], ['#bRecall', 'recall']]) { const b = $(sel); b.classList.toggle('hidden', isQuick()); b.disabled = dis || !canCmd(u, id); }
+  bp.textContent = '포켓몬 탐험'; bp.title = ce ? '' : '더 데려올 수 있는 포켓몬이 없습니다';
+  bp.disabled = dis || (isQuick() ? teamActed(u.team) : !ce || !canCmd(u, 'pokemon')); bxt.disabled = bxm.disabled = dis || (isQuick() ? teamActed(u.team) : !canCmd(u, 'tool'));
+  const bev = $('#bExploreE'); bev.classList.toggle('hidden', isQuick()); bev.textContent = `이벤트 (${TACTICS.cost.event})`; bev.disabled = dis || !canCmd(u, 'event');
+  if (!isQuick()) bp.textContent = `탐험 (${TACTICS.cost.pokemon})`;
+  bxt.textContent = '도구' + (isQuick() ? '' : ' (1)'); bxm.textContent = '기술' + (isQuick() ? '' : ' (1)');
+  for (const [sel, id] of [['#bCharge', 'charge'], ['#bDouble', 'double'], ['#bEvolve', 'evolve']]) {
+    const b = $(sel); b.classList.toggle('hidden', isQuick());
+    b.disabled = dis || !canCmd(u, id) || (id === 'double' && t.acted) || (id === 'evolve' && !canEvolveAlly(u));
+  }
   bp.title += (isQuick() ? '' : ' (작전 토큰 사용, 턴당 명령 1개)'); bxt.title = bxm.title = isQuick() ? '' : '작전 토큰 1개 사용';
-  bi.disabled = dis || bagTotal <= 0; be.disabled = dis;
+  const held = isQuick() ? 0 : G.hands[u.team].length;
+  bi.textContent = '가방' + (held ? ` 🃏${held}` : ''); bi.disabled = dis || (bagTotal <= 0 && !held); be.disabled = dis;
   const bs = $('#bSwap'); bp.classList.toggle('hidden', isQuick()); bs.classList.toggle('hidden', !isQuick());
   bs.disabled = dis || teamActed(u.team) || !benchOf(u.team).length;
   [bm, ba, bi].forEach(b => b.classList.remove('on'));
@@ -1360,21 +1366,23 @@ function renderPanel() {
   if (human && UI.mode === 'aim' || (human && UI.mode === 'idle' && false)) sub = '';
   if (human && !t.acted && UI.mode !== 'item') {   // 기술 목록은 내 턴에 항상 보인다: 기술을 바로 눌러 조준 시작
     sub = unitMoves(u).map((slot, i) => {
-      const m = mvOf(slot), off = slot.pp <= 0;
+      const m = mvOf(slot), off = false;
       return `<button class="mv ${UI.move === i ? 'on' : ''}" data-i="${i}" ${off ? 'disabled' : ''} style="border-left:6px solid ${TYPE_COLOR[m.type]}" title="꾹 누르면 상세 정보">
-        <span class="mk">${i + 1}</span>${typeIconColored(m.type)}<b>${m.ko}</b> <span class="mt">${CLS_KO[m.cls]}${m.power ? ' ' + m.power : ''}</span><span class="pp">PP ${slot.virtual ? '∞' : slot.pp}</span>
+        <span class="mk">${i + 1}</span>${typeIconColored(m.type)}<b>${m.ko}</b> <span class="mt">${CLS_KO[m.cls]}${m.power ? ' ' + m.power : ''}</span>
         <small>${moveRangeText(m)}${fxText(m) ? ' · ' + fxText(m) : ''}</small></button>`;
     }).join('');
     if (UI.move != null && curMove() && !needsAim(curMove())) sub += `<button id="bUse" class="use">사용!</button>`;
   } else if (human && UI.mode === 'item') {
     const bag = G.bags[u.team];
     sub = Object.keys(ITEMS).filter(id => !(isQuick() && (id === 'full-heal' || id === 'speed-up'))).map(id => `<button class="mv ${UI.item === id ? 'on' : ''}" data-item="${id}" ${bag[id] <= 0 ? 'disabled' : ''}><b>${ITEMS[id].ko}</b> ×${bag[id]} <small>${ITEMS[id].desc} · 자신/인접 아군에게 · 행동 소모 없음</small></button>`).join('');
+    if (!isQuick()) sub = G.hands[u.team].map(id => { const c = COMEBACK_BY_ID[id];   // 역전 카드: 누르면 바로 사용
+      return `<button class="mv" data-card="${id}" ${canUseCard(u, id) ? '' : 'disabled'} style="border-left:6px solid ${EVENT_COLOR.comeback}"><b>${c.icon} ${c.ko}</b> <span class="mt">역전 카드 · 한 차례에 1장</span><small>${c.text}</small></button>`; }).join('') + sub;   // 역전 카드를 도구보다 위에
   }
   $('#sub').innerHTML = sub;
   $('#bCancel').disabled = !(human && ((UI.mode === 'aim' && UI.move != null) || (UI.mode === 'item' && UI.item)));
-  const hint = !human ? (G.over ? '게임 종료' : SETUP.mode === 'cvc' ? '컴퓨터 대전 관전 중...' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구를 고른 뒤 대상(초록 칸)을 클릭' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~4) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
+  const hint = !human ? (G.over ? '게임 종료' : SETUP.mode === 'cvc' ? '컴퓨터 대전 관전 중...' : G.busy ? '진행 중...' : '상대 턴...') : UI.mode === 'item' ? '도구는 고른 뒤 대상(초록 칸)을 클릭 · 역전 카드는 누르면 바로 사용' : t.acted ? '행동을 마쳤습니다. 이동하거나 턴을 종료하세요' : UI.mode === 'aim' && UI.move != null ? (needsAim(curMove()) ? (UI.touch ? '붉게 빛나는 적을 탭 → 예상 피해 확인 → 같은 칸 한 번 더 탭하면 공격 · 취소: 기술 다시 고르기' : '붉게 빛나는 적을 클릭하면 바로 공격 · 아니면 방향/위치 칸 클릭 · Esc/취소: 기술 다시 고르기') : '「사용!」 또는 기술을 한 번 더 눌러 사용') : '아래에서 기술을 눌러 공격 (키보드 1~4) · 파란 칸을 클릭하면 이동 · 기술을 꾹 누르면 상세';
   $('#hint').textContent = hint;
-  $('#bags').textContent = `[도구] ` + Object.keys(ITEMS).filter(id => !(isQuick() && (id === 'full-heal' || id === 'speed-up'))).map(id => `${ITEMS[id].ko}×${G.bags[u.team][id]}`).join(' ') + (isQuick() ? '' : ` · 팀 ${alive(u.team).length}/6마리`);
+  $('#bags').textContent = `[가방] ` + Object.keys(ITEMS).filter(id => !(isQuick() && (id === 'full-heal' || id === 'speed-up'))).map(id => `${ITEMS[id].ko}×${G.bags[u.team][id]}`).join(' ') + (isQuick() ? '' : ` · 역전 카드 ${G.hands[u.team].length}장 · 팀 ${alive(u.team).length}/6마리`);
 }
 function renderAll() { renderBoard(); renderPanel(); Cards.renderHand(); }
 
@@ -1387,19 +1395,19 @@ function guideSteps() {
   else {
     if (t.moveLeft > 0) can.push(`이동 가능 (이동력 ${t.moveLeft})`);
     if (!t.acted) can.push('공격 1회 가능');
-    if (!teamActed(u.team)) can.push(isQuick() ? '플레이어 행동(교체 · 도구 얻기 · 기술 얻기) 이번 라운드 1회 가능' : `작전 토큰 ${G.tokens[u.team]}개: 턴당 명령 1개 (탐험 · 도구 · 기술 · 돌격 · 버티기 · 귀환)`);
+    if (!teamActed(u.team)) can.push(isQuick() ? '플레이어 행동(교체 · 도구 · 기술) 이번 라운드 1회 가능' : `작전 토큰 ${G.tokens[u.team]}개: 턴당 명령 1개 (탐험 · 도구 · 기술 · 돌격 · 더블 · 진화)`);
     if (Object.values(G.bags[u.team]).some(n => n > 0)) can.push('도구 사용 가능 (행동 소모 없음)');
     can.push('끝나면 「턴 종료」');
   }
   const touch = !!UI.touch || matchMedia('(pointer: coarse)').matches;
   return [
-    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '포켓몬은 이동 / 공격. 팀 명령은 작전 토큰으로 턴당 1개: 탐험 / 도구 / 기술 / 돌격 / 버티기 / 귀환 (퀵모드는 라운드당 1회 교체 · 도구 · 기술) · 도구 사용 / 턴 종료 / 취소' },
-    ...(G && G.points.length ? [{ sel: '#round', ico: '⭐', title: '점령 거점', see: G.points.map(p => `${p.icon} ${p.ko}: ${p.text}`).join(' / ') + ` · 라운드가 끝날 때 거점 위에 있는 팀이 점수를 얻고, 중앙의 🏺 유물을 내가 점령 중인 거점 옆으로 가져오면 3점. ${SCORE_WIN}점에 먼저 닿으면 승리`, do: '포켓몬을 거점 위로 이동시켜 점령하세요. 점령 중인 팀의 색으로 테두리가 바뀝니다' }] : []),
+    { sel: '.actions', ico: '🎯', title: '지금 할 수 있는 행동', see: can.join(' · '), do: '포켓몬은 이동 / 공격. 팀 명령은 작전 토큰으로 턴당 1개: 탐험 / 도구 / 기술 / 돌격 / 더블 / 진화 (퀵모드는 라운드당 1회 교체 · 도구 · 기술) · 가방(도구·역전 카드) / 턴 종료 / 취소' },
+    { sel: '#round', ico: '⭐', title: '승리 조건', see: '라운드와 처치 수', do: '상대 포켓몬을 모두 쓰러뜨리면 승리 (퀵모드는 4마리) · 전략모드는 2라운드마다 맵 외곽 1칸 소멸' },
     { sel: '#order', ico: '🔢', title: '행동 순서', see: '이번 라운드에 행동할 포켓몬 순서 (노랑 테두리 = 지금 차례)', do: touch ? '아이콘을 탭하면 포켓몬 상세' : '아이콘을 클릭하면 포켓몬 상세' },
     { sel: '#active', ico: '🐾', title: '지금 차례인 포켓몬', see: '타입 · HP · 특성 · 공격 / 방어 / 스피드 · 남은 이동력과 행동', do: '카드를 누르면 상세 데이터' },
     { sel: '#svg', ico: '🗺️', title: '맵', see: '지형 색 = 높이 (0~4) · 🌲나무·바위는 이동·공격이 막힘 · 머리 위 HP 바', do: touch ? '한 손가락으로 끌어 이동 · 두 손가락으로 확대/축소 · 파란 칸 탭 = 이동' : '드래그로 이동 · 휠로 확대/축소 · 파란 칸 클릭 = 이동' },
     { sel: '#minimap', ico: '📍', title: '미니맵', see: '전체 지형과 모든 포켓몬 위치 (흰 테두리 = 적, 노란 고리 = 지금 차례, 흰 네모 = 보고 있는 범위)', do: touch ? '탭하거나 끌면 그곳으로 화면 이동' : '클릭하거나 끌면 그곳으로 화면 이동' },
-    { sel: '#sub', ico: '⚔️', title: '기술 목록', see: '기술 이름 · 위력 · 남은 PP (번호 = 키보드 1~4)', do: touch ? '탭 = 선택 · 꾹 누르기 = 기술 상세' : '클릭 = 선택 · 꾹 누르기/우클릭 = 기술 상세' },
+    { sel: '#sub', ico: '⚔️', title: '기술 목록', see: '기술 이름 · 위력 (번호 = 키보드 1~4)', do: touch ? '탭 = 선택 · 꾹 누르기 = 기술 상세' : '클릭 = 선택 · 꾹 누르기/우클릭 = 기술 상세' },
     { sel: '#svg', ico: '🎯', title: '공격 조준', see: '붉게 빛나는 적 = 맞힐 수 있는 상대 · 머리 위 예상 피해와 명중률', do: touch ? '적을 탭(미리보기) → 같은 칸을 한 번 더 탭하면 공격' : '적을 클릭하면 바로 공격 (Esc = 취소)' },
     { sel: '#hand', ico: '🃏', title: '우리 팀 카드', see: '양 팀 포켓몬의 HP · 쓰러진 포켓몬은 흐리게', do: '카드를 누르면 포켓몬 상세' },
   ];
@@ -1472,7 +1480,7 @@ function bindGame() {
     if (e.key === 'Escape') { if (closeMoveDetail()) return; cancelMode(); return; }
     if (/^[1-6]$/.test(e.key) && G && G.turn && !G.over && !G.busy && isHuman(G.turn.unit) && !G.turn.acted && !G.turn.ended && UI.mode !== 'item' && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) {
       const i = +e.key - 1, slot = unitMoves(G.turn.unit)[i];
-      if (!slot || slot.pp <= 0) return;
+      if (!slot) return;
       if (UI.move === i && UI.mode === 'aim' && !needsAim(curMove())) { resolveMove(G.turn.unit, i, null); return; }
       UI.tapK = null; UI.move = i; UI.mode = 'aim'; renderAll();
     }
@@ -1485,8 +1493,10 @@ function bindGame() {
   $('#bItem').onclick = () => { UI.mode = 'item'; UI.item = null; UI.move = null; renderAll(); };
   $('#bSwap').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) swapOut(); };
   $('#bExploreP').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, 'pokemon'); };
+  $('#bExploreE').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, 'event'); };
   for (const [id, mode] of [['#bExploreT', 'tool'], ['#bExploreM', 'move']]) $(id).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) explore(G.turn.unit, mode); };
-  for (const [sel, id] of [['#bCharge', 'charge'], ['#bBrace', 'brace'], ['#bRecall', 'recall']]) $(sel).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) command(G.turn.unit, id); };
+  for (const [sel, id] of [['#bCharge', 'charge'], ['#bDouble', 'double']]) $(sel).onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) command(G.turn.unit, id); };
+  $('#bEvolve').onclick = () => { if (G && G.turn && isHuman(G.turn.unit)) tokenEvolve(G.turn.unit); };
   $('#bEnd').onclick = () => { if (!G.busy && Date.now() - G.turnAt > 600) endTurn(); };   // 연타로 다음 차례까지 넘어가지 않게
   $('#bCancel').onclick = () => { UI.hover = null; cancelMode(); };
   $('#sub').addEventListener('click', e => {
@@ -1497,6 +1507,8 @@ function bindGame() {
       if (UI.move === i && UI.mode === 'aim' && curMove() && !needsAim(curMove())) { resolveMove(G.turn.unit, i, null); return; }   // 선택된 자기 대상 기술을 한 번 더 누르면 사용
       UI.tapK = null; UI.move = i; UI.mode = 'aim'; renderAll(); return;
     }
+    const card = e.target.closest('.mv[data-card]');
+    if (card) { UI.item = null; useComeback(G.turn.unit, card.dataset.card); return; }
     const it = e.target.closest('.mv[data-item]');
     if (it) { UI.item = it.dataset.item; renderAll(); return; }
     if (e.target.closest('#bUse')) { resolveMove(G.turn.unit, UI.move, null); }
@@ -1507,7 +1519,7 @@ function bindGame() {
 const LP = { t: null, fired: false };
 function moveDetailHtml(m, slot, u) {
   const stab = u && u.types.includes(m.type), crit = critChance(m, u);
-  const acc = m.acc == null ? '필중' : m.fx && m.fx.ohko ? `${m.acc}%` : `기본 ${CFG.BASE_ACC - ctrlPenalty(m)}% ± 공격·방어 등급차 ×5%p`;
+  const acc = m.acc == null ? '필중' : m.fx && m.fx.ohko ? `${m.acc}%` : `기본 ${CFG.BASE_ACC - ctrlPenalty(m)}% ± 명중·방어 등급차 ×5%p`;
   const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
   const SH = { line: '직선: 선택한 방향으로 한 줄', cone: '부채꼴: 선택한 방향의 넓게 퍼지는 범위', circle: m.selfCenter ? '원형: 자기 주변 전체' : '원형: 고른 칸을 중심으로 폭발', self: '자신에게 사용' };
   const f = m.fx || {}, extra = [];
@@ -1515,7 +1527,7 @@ function moveDetailHtml(m, slot, u) {
   if (f.stats) extra.push(f.stats.map(([s, c]) => `${STAT_KO[s]} ${c > 0 ? '+' : ''}${c}`).join(', ') + (f.statTarget === 'self' ? ' (자신)' : ' (상대)') + (f.statChance && f.statChance < 100 ? ` ${f.statChance}%` : ''));
   return `<div class="mvd-h" style="border-color:${TYPE_COLOR[m.type]}"><b>${m.ko}</b>${typeChip(m.type)}<span class="tchip" style="background:#475569">${CLS_KO[m.cls]}</span></div>
     <table>${row('위력', m.power ? m.power + (stab ? ' <small>(자속 보정 ×1.5)</small>' : '') : m.fx && (m.fx.fixed || m.fx.ohko) ? '고정 효과' : '—')}
-    ${row('명중', acc)}${row('급소율', Math.round(crit * 100) + '%')}${row('PP', slot ? (slot.virtual ? '∞' : `${slot.pp} / ${m.pp}`) : m.pp)}
+    ${row('명중', acc)}${row('급소율', Math.round(crit * 100) + '%')}
     ${row('범위', `${moveRangeText(m)}<br><small>${SH[m.shape] || ''}</small>`)}
     ${m.contact ? row('돌진', '직선 위 첫 상대 바로 앞까지 대시한 뒤 그 상대만 공격') : ''}
     ${fxText(m) ? row('효과', fxText(m)) : ''}${(f.ailChance && f.ailChance < 100) || (f.statChance && f.statChance < 100) ? row('발동 확률', extra.join(' / ')) : ''}
@@ -1552,7 +1564,8 @@ function showHover(k) {
 }
 
 function onHex(k) {
-  const t = G.turn, u = t.unit;
+  const t = G.turn; if (!t) return;   // 시작 포켓몬을 고르는 동안에는 차례가 없다
+  const u = t.unit;
   if (!isHuman(u) || t.ended || G.busy) return;
   const tile = G.board.tiles.get(k);
   if (UI.mode === 'move') {

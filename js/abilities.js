@@ -65,11 +65,12 @@ function abMove(u) {
 function abHit(att, def, mv) {
   const A = ab(att), D = ab(def, att);
   if (A === '노가드' || D === '노가드') return { sure: true };
-  let acc = att.stages.acc || 0, eva = def.stages.eva || 0;
+  let acc = 0, eva = 0;   // 특성에 의한 명중 보정 (등급은 명중·방어로 통일)
   if (A === '복안') acc += 1;
   if (A === '의욕') acc -= 1;
-  if (A === '날카로운눈') { acc = Math.max(0, acc); eva = 0; }
   if ((D === '모래숨기' || D === '눈숨기') && tileH(def) > tileH(att)) eva += 1;
+  if (D === '프레셔') eva += 1;
+  if (A === '날카로운눈') eva = 0;
   return { acc, eva };
 }
 
@@ -178,7 +179,7 @@ function abStageFilter(u, st, c, src) {
   let A = ab(u, src);
   if (A === '심술꾸러기') { c = -c; abShow(u, A); }
   if (c < 0 && src && src !== u && A) {
-    if (A === '클리어바디' || (A === '괴력집게' && st === 'atk') || (A === '부풀린가슴' && st === 'def')) { log(`${u.ko}의 「${A}」로 능력이 떨어지지 않았다!`, 'good'); abShow(u, A); return 'blocked'; }
+    if (A === '클리어바디' || ((A === '괴력집게' || A === '날카로운눈') && st === 'atk') || (A === '부풀린가슴' && st === 'def')) { log(`${u.ko}의 「${A}」로 능력이 떨어지지 않았다!`, 'good'); abShow(u, A); return 'blocked'; }
     if (A === '미러아머') { log(`${u.ko}의 「미러아머」! 능력 하락이 ${src.ko}에게 반사되었다!`, 'good'); abShow(u, A); applyStage(src, st, c); return 'blocked'; }
   }
   return c;
@@ -211,8 +212,7 @@ function abAfterHit(user, t, mv, total, crit) {
     if (crit && D === '분노의경혈') { abShow(t, D); applyStage(t, 'atk', 3); }
     if (D === '주눅' && ['dark', 'ghost', 'bug'].includes(mv.type)) { abShow(t, D); applyStage(t, 'spe', 1); }
     if (D === '정의의마음' && mv.type === 'dark') { abShow(t, D); applyStage(t, 'atk', 1); }
-    if (D === '프레셔') { const s = user.slots.find(x => x && x.id === mv.id); if (s) s.pp = Math.max(0, s.pp - 1); abShow(t, D); }
-    if (D === '저주받은바디' && chance(30, D)) { const s = user.slots.find(x => x && x.id === mv.id); if (s) { s.pp = Math.max(0, s.pp - 3); log(`${t.ko}의 「저주받은바디」! ${mv.ko}의 PP가 줄었다!`, 'info'); abShow(t, D); } }
+    if (D === '저주받은바디' && user.alive && chance(30, D)) { abShow(t, D); applyStage(user, 'atk', -1, t); }
     if (isContact(mv) && U !== '원격' && user.alive) {
       if (D === '깨어진갑옷') { abShow(t, D); applyStage(t, 'def', -1); applyStage(t, 'spe', 1); }
       if (D === '정전기' && chance(30, D)) { abShow(t, D); applyAilment(user, 'par', true, t); }

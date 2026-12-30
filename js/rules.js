@@ -72,18 +72,18 @@ const typeMult = (atkType, defTypes) => defTypes.reduce((m, t) => m * ((CHART[at
 // ---------- 기술 정보 ----------
 const SHAPE_KO = { line: '직선', cone: '부채꼴', circle: '원형', self: '자신' };
 // 접촉기: 원래 사거리 1 직선 공격 기술. 이 게임에서는 '돌진' — 직선 3칸 안의 첫 상대 앞까지 대시한 뒤 공격한다.
-const CONTACT_RANGE = 2;   // 돌진 사거리 (맞은 상대는 1칸 밀려난다: 거점에서 밀어낼 수 있다)
+const CONTACT_RANGE = 2;   // 돌진 사거리 (맞은 상대는 1칸 밀려난다)
 for (const m of Object.values(MOVES)) {
   if (m.shape === 'line' && m.range === 1 && m.cls !== 'status') { m.contact = true; m.range = CONTACT_RANGE; }
 }
 const CLS_KO = { physical: '공격', special: '공격', status: '변화' };
-const STAT_KO = { atk: '공격', def: '방어', spe: '스피드', acc: '명중', eva: '회피' };
-// 특수공격·특수방어는 공격·방어로 통합한다: 기술의 능력 변화를 불러올 때 합쳐 둔다 (같은 방향이면 한 번만)
+const STAT_KO = { atk: '명중', def: '방어', spe: '스피드' };   // 명중 등급은 명중률에만 쓰이므로 '명중', 회피는 '방어'에 합친다
+// 특수공격·특수방어는 명중·방어로 통합한다: 기술의 능력 변화를 불러올 때 합쳐 둔다 (같은 방향이면 한 번만)
 Object.values(MOVES).forEach(m => {
   if (!m.fx || !m.fx.stats) return;
   const sum = {};
   m.fx.stats.forEach(([s, c]) => {
-    const k = s === 'spa' ? 'atk' : s === 'spd' ? 'def' : s;
+    const k = s === 'spa' || s === 'acc' ? 'atk' : s === 'spd' || s === 'eva' ? 'def' : s;
     sum[k] = !(k in sum) ? c : Math.sign(c) !== Math.sign(sum[k]) ? sum[k] + c : Math.abs(c) > Math.abs(sum[k]) ? c : sum[k];
   });
   m.fx.stats = Object.entries(sum).filter(([, c]) => c);
@@ -186,15 +186,24 @@ function defaultMoves(dexId) {
   const res = [a2[0], a2[1], s2[0]?.m, s2[1]?.m];
   return res.map(m => (m ? m.id : null));
 }
-// 기술은 공격 2 + 변화 2 의 4칸 고정 (기술 얻기로 얻은 기술 카드로 교체)
+// 기술은 공격 2 + 변화 2 의 4칸 고정 (기술로 얻은 기술 카드로 교체)
 // 속성별 대표 기본 공격기 (위력 50 이하의 약한 기술)
 const BASIC_ATTACK = {
   normal: 'tackle', fire: 'ember', water: 'water-gun', electric: 'thunder-shock', grass: 'vine-whip', ice: 'powder-snow',
   fighting: 'mach-punch', poison: 'acid', ground: 'mud-slap', flying: 'peck', psychic: 'confusion', bug: 'fury-cutter',
   rock: 'rock-throw', ghost: 'lick', dragon: 'twister', dark: 'pursuit', steel: 'bullet-punch', fairy: 'fairy-wind',
 };
-// 시작 기술: 공격 2(자기 속성 대표기 / 단일 속성이면 노말 기술 하나 추가) + 변화 2
+// 버프형 변화기: 자기(아군) 능력 등급을 올리는 기술. 시작 기술에서는 뺀다
+const isBuff = mv => mv.cls === 'status' && !!(mv.fx && mv.fx.stats && mv.fx.statTarget === 'self' && mv.fx.stats.some(([, c]) => c > 0));
+// 시작 기술: 공격 2 + 버프형이 아닌 변화 1 (변화 2번 칸은 비워 둔다)
 function startMoves(dexId) {
+  const base = baseMoves(dexId);
+  const status = DEX[dexId].learn.map(n => MOVES[n]).filter(m => m.cls === 'status' && !isBuff(m))
+    .sort((a, b) => statusScore(b) - statusScore(a))[0];
+  return [base[0], base[1], status ? status.id : null, null];
+}
+// 기술 카드 덱의 구성 기준 (인쇄한 카드 세트가 바뀌지 않게 따로 둔다)
+function baseMoves(dexId) {
   const types = DEX[dexId].types;
   let atk;
   if (types.length >= 2) atk = types.slice(0, 2).map(t => BASIC_ATTACK[t]);
@@ -211,7 +220,7 @@ const MOVE_MIN = 12;
 const MOVE_DECK = (() => {
   const core = new Set(), learnCnt = {};
   Object.keys(DEX).forEach(id => {
-    startMoves(+id).forEach(m => m && core.add(m));
+    baseMoves(+id).forEach(m => m && core.add(m));
     DEX[id].learn.forEach(n => { learnCnt[n] = (learnCnt[n] || 0) + 1; });
   });
   const deck = new Set(core);
@@ -250,7 +259,7 @@ function signatureOf(dexId, ids = SPECIAL.signature[dexId] || []) {
 // 새로 나오는 포켓몬의 기술: 기본 구성에 전용기를 넣는다 (공격 전용기는 2번 칸, 변화 전용기는 3번 칸)
 const freeMoves = dexId => {
   const moves = startMoves(dexId);
-  signatureOf(dexId).forEach(id => { moves[MOVES[id].cls === 'status' ? 2 : 1] = id; });
+  signatureOf(dexId).forEach(id => { if (!isBuff(MOVES[id])) moves[MOVES[id].cls === 'status' ? 2 : 1] = id; });
   return moves;
 };
 // 슬롯 규칙: 0,1 공격 / 2,3 변화
@@ -267,22 +276,22 @@ const ITEMS = {
   'evolution-stone': { ko: '진화의 돌', desc: '진화할 수 있는 포켓몬을 진화시킴', evolve: true },
   'full-heal': { ko: '만병통치제', desc: '상태이상 회복', cure: true },
   'speed-up': { ko: '스피드업', desc: '스피드 등급 +1 (1회용)', buff: ['spe', 1] },
-  'attack-up': { ko: '공격업', desc: '공격 등급 +1 (1회용)', buff: ['atk', 1] },
+  'attack-up': { ko: '명중업', desc: '명중 등급 +1 (1회용)', buff: ['atk', 1] },
   'defense-up': { ko: '방어업', desc: '방어 등급 +1 (1회용)', buff: ['def', 1] },
 };
 const newBag = (n = 0) => Object.fromEntries(Object.keys(ITEMS).map(k => [k, n]));
 
 // ---------- 탐험 ----------
 const EXP = window.EXPLORE;  // data/explore.js: 시작 포켓몬, 기본 단계 포켓몬, 진화 표
-// 도구 얻기: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 공격업 / 6 방어업)
+// 도구: d6 한 번으로 6종 중 하나 (1 상처약 / 2 진화의 돌 / 3 만병통치제 / 4 스피드업 / 5 명중업 / 6 방어업)
 const TOOL_D6 = ['potion', 'evolution-stone', 'full-heal', 'speed-up', 'attack-up', 'defense-up'];
-// 퀵모드 도구 d6: 1·2 상처약 / 3·4 진화의 돌 / 5 공격업 / 6 방어업
+// 퀵모드 도구 d6: 1·2 상처약 / 3·4 진화의 돌 / 5 명중업 / 6 방어업
 const QUICK_TOOL_D6 = ['potion', 'potion', 'evolution-stone', 'evolution-stone', 'attack-up', 'defense-up'];
 const toolOfD6 = d6 => (isQuick() ? QUICK_TOOL_D6 : TOOL_D6)[d6 - 1];
 const evolutionsOf = dex => EXP.evoTo[dex] || [];
 // ---------- 메가진화: 진화의 돌로만. 일반 진화 표와 따로 둔다 (HP·자동 진화에 영향 없음) ----------
 const megaOf = dex => SPECIAL.megaOf[dex] || [];
-// ---------- 이브이: 첫 진화는 시간이 지나면 무작위로, 그 뒤 진화의 돌로 형태 변경(바꿀 때마다 HP +30, 공·방·스 중 하나 +1) ----------
+// ---------- 이브이: 첫 진화는 시간이 지나면 무작위로, 그 뒤 진화의 돌로 형태 변경(바꿀 때마다 HP +30, 명·방·스 중 하나 +1) ----------
 const EEVEE = 133;
 const isEeveelution = dex => evolutionsOf(EEVEE).includes(+dex);
 const EEVEE_HP_STEP = 30;
@@ -309,13 +318,39 @@ function shuffle(a) {
 const tileCount = radius => 3 * radius * (radius + 1) + 1;
 // 퀵모드인가 (게임 화면에만 SETUP 이 있다. 인쇄 시트는 항상 전략모드)
 const isQuick = () => typeof SETUP !== 'undefined' && SETUP.variant === 'quick';
-// 점령 거점: 라운드가 끝날 때 위에 서 있는 팀이 점수(pts)를 얻고, 서 있는 포켓몬은 턴 시작 때 효과를 받는다.
-const POINT_DEFS = [
-  { id: 'spring', ko: '회복의 샘', icon: '💧', dq: 2, dr: -1, pts: 1, text: '점수 1점 · 서 있는 포켓몬은 턴 시작 시 최대 HP의 1/8 회복' },
-  { id: 'depot', ko: '도구 보급소', icon: '📦', dq: -1, dr: -1, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 도구 1개(d6) 획득' },
-  { id: 'tutor', ko: '기술 보급소', icon: '📚', dq: -1, dr: 2, pts: 1, text: '점수 1점 · 점령한 팀은 라운드가 끝날 때 원하는 속성의 기술 카드 3장 중 1장을 점령한 포켓몬이 배운다' },
-];   // 세 거점은 두 팀 꼭짓점에서 똑같이 먼 방향(120° 간격). 중앙은 유물 자리 (js/tactics.js)
-const SCORE_WIN = 15;   // 먼저 이 점수에 닿으면 승리 (거점 점령 + 포켓몬을 쓰러뜨린 점수, 상대를 모두 쓰러뜨려도 승리)
+// 전략모드: 2라운드마다 맵의 가장 바깥 1칸이 사라진다 (중심에서 SHRINK_MIN 칸까지)
+const SHRINK_EVERY = 2, SHRINK_MIN = 3;
+// 시작 위치: 육각형 맵의 꼭짓점 6곳을 두 팀이 번갈아 갖는다
+const cornersOf = (tiles, R) => [[[-R, 0], [R, -R], [0, R]], [[R, 0], [0, -R], [-R, R]]].map(l => l.map(([q, r]) => tiles.get(key(q, r))));
+// 막힌 칸이 길을 끊거나 올라갈 수 없는 고립 지형이 있으면 지형지물을 치우고 높이를 낮춘다
+function openPaths(board) {
+  const { tiles, zoneL, zoneR } = board, list = [...tiles.values()];
+  for (let it = 0; it < 60; it++) {
+    const seen = reachSet(board, zoneL[0]);
+    const lost = list.filter(tl => !tl.obs && !seen.has(key(tl.q, tl.r)));
+    if (!lost.length) break;
+    for (const tl of lost) for (const nb of neighbors(board, tl)) nb.obs = null;   // 도달할 수 없는 칸 근처의 지형지물을 모두 치운다
+  }
+  for (let it = 0; it < 50; it++) {
+    const bad = new Set();
+    for (const s of [zoneL[0], zoneR[0]]) {
+      const seen = reachSet(board, s);
+      for (const t of tiles.values()) if (!t.obs && !seen.has(key(t.q, t.r)) && t.h > 0) bad.add(t);
+    }
+    if (!bad.size) break;
+    bad.forEach(t => t.h--);
+  }
+}
+// 가장 바깥 고리를 없애고 시작 위치를 새 꼭짓점으로 옮긴다
+function shrinkBoard(board) {
+  const R = --board.radius;
+  for (const [k, t] of board.tiles) if (hexDist({ q: 0, r: 0 }, t) > R) board.tiles.delete(k);
+  board.corners = cornersOf(board.tiles, R);
+  const zones = board.corners.map(cs => [...cs, ...[...board.tiles.values()].filter(t => !cs.includes(t) && cs.some(c => hexDist(c, t) <= 1))]);
+  [board.zoneL, board.zoneR] = zones;
+  zones.flat().forEach(t => { t.obs = null; });
+  openPaths(board);
+}
 function makeBoard(radius, blocks, obstacles = true) {
   const tiles = new Map();
   for (let q = -radius; q <= radius; q++)
@@ -324,7 +359,7 @@ function makeBoard(radius, blocks, obstacles = true) {
   const list = [...tiles.values()];
   // 시작 위치: 육각형 맵의 꼭짓점 6곳을 두 팀이 번갈아 갖는다 (둘레를 돌면 파랑·빨강이 교대)
   const R = radius;
-  const corners = [[[-R, 0], [R, -R], [0, R]], [[R, 0], [0, -R], [-R, R]]].map(l => l.map(([q, r]) => tiles.get(key(q, r))));
+  const corners = cornersOf(tiles, R);
   const around = cs => [...cs, ...list.filter(t => !cs.includes(t) && cs.some(c => hexDist(c, t) <= 1))];
   const zoneL = around(corners[0]), zoneR = around(corners[1]);
   const fixed = new Set([...zoneL, ...zoneR].map(t => key(t.q, t.r)));
@@ -363,29 +398,7 @@ function makeBoard(radius, blocks, obstacles = true) {
     tl.obs = Math.random() < rockP ? 'rock' : 'tree';
   }
   const board = { radius, tiles, zoneL, zoneR, corners };
-  // 점령 거점 3곳과 중앙의 유물 자리 (전략모드). 지형지물은 치워 둔다.
-  if (obstacles) {
-    const d = Math.max(1, Math.round(radius / 4));
-    board.points = POINT_DEFS.map(p => ({ ...p, q: p.dq * d, r: p.dr * d })).filter(p => tiles.has(key(p.q, p.r)));
-    for (const p of [...board.points, { q: 0, r: 0 }]) { const tl = tiles.get(key(p.q, p.r)); tl.obs = null; neighbors(board, tl).forEach(n => { n.obs = null; }); }
-  } else board.points = [];
-  for (let it = 0; it < 60; it++) {
-    const seen = reachSet(board, zoneL[0]);
-    const lost = list.filter(tl => !tl.obs && !seen.has(key(tl.q, tl.r)));
-    if (!lost.length) break;
-    // 도달할 수 없는 칸 근처의 지형지물을 모두 치운다
-    for (const tl of lost) for (const nb of neighbors(board, tl)) nb.obs = null;
-  }
-  // 어느 쪽 진영에서든 올라갈 수 없는 고립 지형이 생기면, 그 타일을 한 칸씩 낮춰서 모든 칸에 도달 가능하게 만든다.
-  for (let it = 0; it < 50; it++) {
-    const bad = new Set();
-    for (const s of [zoneL[0], zoneR[0]]) {
-      const seen = reachSet(board, s);
-      for (const t of tiles.values()) if (!t.obs && !seen.has(key(t.q, t.r)) && t.h > 0) bad.add(t);
-    }
-    if (!bad.size) break;
-    bad.forEach(t => t.h--);
-  }
+  openPaths(board);
   return board;
 }
 function neighbors(board, t) {
@@ -548,12 +561,12 @@ const snap5 = p => Math.round(p / 5) * 5;
 const chance = (pct, tag) => {
   const need = snap5(pct) / 5;
   let v;
-  if (tag === '명중' && Dice.forced != null) { v = Dice.forced; Dice.forced = null; } else v = rnd20();   // 직접 굴린 명중 주사위 눈을 그대로 사용
+  if (tag === '명중' && Dice.forced != null) { v = Dice.forced; Dice.forced = null; } else { v = rnd20(); if (tag === '명중' && Dice.twice) v = Math.max(v, rnd20()); }   // 직접 굴린 눈은 그대로 사용. 더블는 높은 눈
   const ok = v >= 21 - need;   // need = 성공하는 눈의 개수
   if (tag && typeof DiceFx !== 'undefined') DiceFx.check(v, need, ok, tag);
   return ok;
 };
-const Dice = { forced: null };
+const Dice = { forced: null, twice: false };
 const rnd20 = () => 1 + Math.floor(Math.random() * 20);
 // ---- 속성 주사위 (d20): 1~18 = 타입 18종(TYPE_KO 순서), 19 = 다시 굴리기, 20 = 원하는 타입 선택 ----
 const TYPE_DIE = Object.keys(TYPE_KO);
@@ -570,7 +583,7 @@ function rollTypeDie(choose) {
 }
 // 급소: 5% / 10% / 50% / 100%
 const critChance = (mv, user) => [0.05, 0.10, 0.5, 1][Math.min(3, ((mv.fx && mv.fx.crit) || 0) + (user && typeof ab === 'function' && ab(user) === '대운' ? 1 : 0))];
-// 명중률 = 기준 75% + 5%p × (공격자 공격등급 − 방어자 방어등급) + 5%p × (명중랭크 − 회피랭크), 5%~100%
+// 명중률 = 기준 80% + 5%p × (공격자 명중등급 − 방어자 방어등급) + 특성 보정, 5%~100%
 // 필중 기술(명중 없음)은 100%, 일격필살은 기술 고유 명중률을 5단위로 사용
 // 다음 턴의 행동을 제약하는 변화 기술(잠듦·마비·혼란)은 기본 명중률에서 이만큼(%p) 깎는다.
 // 잠듦·얼음: 최대 2턴 행동 불가(1턴 쉰 뒤 20% 해제) / 마비: 매 턴 25% 행동 불가 + 스피드 −2 / 혼란: 1~2턴 동안 제약
@@ -578,9 +591,9 @@ const CTRL_ACC_PENALTY = { slp: 30, frz: 30, par: 15, cnf: 10 };
 const ctrlPenalty = mv => (mv.cls === 'status' && mv.fx && mv.fx.ailment && CTRL_ACC_PENALTY[mv.fx.ailment]) || 0;
 function hitChance(att, def, mv) {
   if (mv.acc == null) return 1;
-  if (typeof abHit === 'function') { const h = abHit(att, def, mv); if (h.sure) return 1; var accD = h.acc, evaD = h.eva; } else { var accD = att.stages.acc || 0, evaD = def.stages.eva || 0; }
+  if (typeof abHit === 'function') { const h = abHit(att, def, mv); if (h.sure) return 1; var accD = h.acc, evaD = h.eva; } else { var accD = 0, evaD = 0; }   // 특성에 의한 보정
   const base = mv.fx && mv.fx.ohko ? snap5(mv.acc) : CFG.BASE_ACC;
-  // 「천진」: 상대의 공격·방어 등급 변화를 계산에서 무시한다
+  // 「천진」: 상대의 명중·방어 등급 변화를 계산에서 무시한다
   const aGrade = typeof ab === 'function' && ab(def, att) === '천진' ? att.stats.atk : effAttack(att);
   const dGrade = typeof ab === 'function' && ab(att, def) === '천진' ? def.stats.def : effDefense(def);
   const p = base - ctrlPenalty(mv) + GRADE_PCT * (aGrade - dGrade) + GRADE_PCT * (accD - evaD);

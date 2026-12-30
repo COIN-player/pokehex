@@ -42,7 +42,7 @@ const Cards = (() => {
   cd.pokemon = function (dex, o = {}) {
     const d = DEX[dex], u = o.unit, st = u ? u.stats : makeStats(dex);
     const hpNow = u ? u.hp : st.hp, hpR = hpNow / st.hp;
-    const slots = u ? u.slots : (o.moves || freeMoves(dex)).map(id => (id ? { id, pp: MOVES[id].pp } : null));
+    const slots = u ? u.slots : (o.moves || freeMoves(dex)).map(id => (id ? { id } : null));
     const evo = evolutionsOf(dex).map(i => DEX[i].ko).join(' / ');
     const dead = u && !u.alive;
     const teamCol = u ? TEAM_COLOR[u.team] : null;
@@ -62,14 +62,14 @@ const Cards = (() => {
       if (!s) return `<div class="sk sk-${k} empty"><i class="sk-tag">${SK_NAME[k]}</i><span class="sk-empty">＋ 기술 카드를<br>올려 놓기</span></div>`;
       const m = MOVES[s.id], p = m.power ? `위력 ${m.power}` : (m.fx && (m.fx.fixed || m.fx.ohko) ? '고정 피해' : CLS_KO[m.cls]);
       const rng = m.shape === 'self' ? '자신' : (m.contact ? `돌진${m.range}` : `${SHAPE_KO[m.shape]}${m.range}`);
-      return `<div class="sk sk-${k}"><i class="sk-tag">${SK_NAME[k]}</i><b class="sk-name" style="--tc:${TYPE_COLOR[m.type]}">${m.ko}</b><span class="sk-meta">${TYPE_KO[m.type]} · ${p} · ${rng}${u ? ` · PP ${s.pp}` : ''}</span></div>`;
+      return `<div class="sk sk-${k}"><i class="sk-tag">${SK_NAME[k]}</i><b class="sk-name" style="--tc:${TYPE_COLOR[m.type]}">${m.ko}</b><span class="sk-meta">${TYPE_KO[m.type]} · ${p} · ${rng}</span></div>`;
     }).join('');
     return `<div class="pcard ${dead ? 'dead' : ''}" style="${hexBg(d.types)}${teamCol ? `;--tc:${teamCol}` : ''}">
       <div class="pc-head"><span class="pc-name">${d.ko}</span><span class="pc-hp">HP <b>${u ? hpNow + '/' : ''}${st.hp}</b></span></div>
       ${u ? `<div class="pc-hpbar big"><i style="width:${hpR * 100}%;background:${hpR > .5 ? '#4ade80' : hpR > .2 ? '#facc15' : '#ef4444'}"></i></div>` : ''}
       <div class="pc-art"><img src="${art(dex)}" alt=""><span class="pc-no">No.${String(dex).padStart(3, '0')}</span>${stat}</div>
       <div class="pc-types">${chips(d.types)}</div>
-      <div class="pc-grades"><span>공격<b>${gsg(st.atk)}</b></span><span>방어<b>${gsg(st.def)}</b></span><span>스피드<b>${gsg(st.spe)}</b></span><span>이동<b>${CFG.MOVE_POINTS + st.spe}</b></span></div>
+      <div class="pc-grades"><span>명중<b>${gsg(st.atk)}</b></span><span>방어<b>${gsg(st.def)}</b></span><span>스피드<b>${gsg(st.spe)}</b></span><span>이동<b>${CFG.MOVE_POINTS + st.spe}</b></span></div>
       <div class="pc-ab"><b>특성 ${u ? (u.ab || '-') : (abilityOf(dex) || '-')}</b><span>${abText(u ? u.ab : abilityOf(dex))}</span></div>
       <div class="pc-slots-h">기술 슬롯 <small>공격 2 · 변화 2</small></div>
       <div class="pc-slots">${moves}</div>
@@ -87,7 +87,7 @@ const Cards = (() => {
       <div class="mc-kind">${CLS_KO[m.cls]} 기술 · 장착 가능 슬롯: <i class="sl sl-${m.cls === 'status' ? 'status' : 'attack'}">${m.cls === 'status' ? '변화' : '공격'}</i></div>
       <div class="mc-power"><span>위력</span><b>${p}</b></div>
       ${hexDiagram(m)}
-      <div class="mc-info"><span>${moveRangeText(m)}</span><span>명중 ${acc}</span><span>PP ${m.pp}</span></div>
+      <div class="mc-info"><span>${moveRangeText(m)}</span><span>명중 ${acc}</span></div>
       <div class="mc-fx">${fxText(m) || (m.cls === 'status' ? '' : '피해를 준다')}</div>
     </div>`;
   };
@@ -111,7 +111,7 @@ const Cards = (() => {
       <div class="pc-head"><span class="pc-name">${ev.ko}</span><span class="pc-hp">${EVENT_KIND_KO[ev.kind]}</span></div>
       <div class="tool-ic">${ev.icon}</div>
       <div class="mc-fx big">${ev.text}</div>
-      <div class="mc-info"><span>특수 이벤트</span><span>탐험 권한 없는 포켓몬이 뽑는다</span></div>
+      <div class="mc-info">${ev.kind === 'comeback' ? '<span>역전 카드</span><span>내 차례에 사용 · 행동 소모 없음</span>' : '<span>특수 이벤트</span><span>이벤트 탐험(토큰 2)으로 뽑는다</span>'}</div>
     </div>`;
   };
   cd.back = () => `<div class="cardback"><div class="cb-ball"></div><div class="cb-t">POKÉ HEX</div></div>`;
@@ -160,14 +160,14 @@ const Cards = (() => {
   // 상세 데이터 패널 (웹 버전): 카드를 클릭하면 열린다
   function dataPanel(u) {
     const d = DEX[u.dex], bs = d.stats, tile = G && G.board.tiles.get(key(u.q, u.r));
-    const eff = [['공격', u.stats.atk, effAttack(u)], ['방어', u.stats.def, effDefense(u)], ['스피드', u.stats.spe, effSpeed(u)]];
+    const eff = [['명중', u.stats.atk, effAttack(u)], ['방어', u.stats.def, effDefense(u)], ['스피드', u.stats.spe, effSpeed(u)]];
     const hpR = u.hp / u.stats.hp;
     const slotsRows = u.slots.map((s, i) => {
       const k = SLOT_KIND[i];
       if (!s) return `<tr><td><i class="sl sl-${k}">${SLOT_LABEL[k]}</i></td><td colspan="5" class="dim">비어 있음 (기술 카드를 얻으면 장착)</td></tr>`;
       const m = MOVES[s.id];
       return `<tr><td><i class="sl sl-${k}">${SLOT_LABEL[k]}</i></td><td><b style="color:${TYPE_COLOR[m.type]}">${m.ko}</b><br><small>${TYPE_KO[m.type]} · ${CLS_KO[m.cls]}</small></td>` +
-        `<td>${m.power || (m.fx && (m.fx.fixed || m.fx.ohko) ? '고정' : '—')}</td><td>${moveRangeText(m)}</td><td>${accText(m)}</td><td>${s.pp}/${m.pp}</td></tr>` +
+        `<td>${m.power || (m.fx && (m.fx.fixed || m.fx.ohko) ? '고정' : '—')}</td><td>${moveRangeText(m)}</td><td>${accText(m)}</td></tr>` +
         (fxText(m) ? `<tr class="fxr"><td></td><td colspan="5">${fxText(m)}</td></tr>` : '');
     }).join('');
     return `<div class="dtp">
@@ -179,7 +179,7 @@ const Cards = (() => {
         ${eff.map(([n, b, e]) => `<tr><td>${n}</td><td>${gsg(b)}</td><td class="${e > b ? 'up' : e < b ? 'dn' : ''}">${gsg(e)}</td></tr>`).join('')}</table>
       </div>
       <div class="dsec"><h4>타입 상성 (받는 피해)</h4>${matchups(d.types)}</div>
-      <div class="dsec"><h4>기술 슬롯</h4><table class="dtab mv"><tr><th>슬롯</th><th>기술</th><th>위력</th><th>범위</th><th>명중</th><th>PP</th></tr>${slotsRows}</table></div>
+      <div class="dsec"><h4>기술 슬롯</h4><table class="dtab mv"><tr><th>슬롯</th><th>기술</th><th>위력</th><th>범위</th><th>명중</th></tr>${slotsRows}</table></div>
       <div class="dsec"><h4>진화 계통</h4><div class="fam">${famText(u.dex, u.dex)}</div></div>
       <div class="dsec"><h4>특성</h4><b style="color:#fde047">${u.ab || '-'}</b></div>
     </div>`;
@@ -203,7 +203,7 @@ const Cards = (() => {
     const act = G.turn && G.turn.unit;
     const row = team => {
       const us = G.units.filter(u => u.team === team).concat(G.bench ? G.bench[team] : [], (G.fallen || []).filter(u => u.team === team));
-      return `<div class="hteam" style="--tc:${TEAM_COLOR[team]}"><div class="hlabel">${TEAM_NAME[team]} · ${G.kos ? `출전 ${us.filter(u => u.alive && !u.benched).length} · 대기 ${G.bench[team].length} · 처치 ${G.kos[team]}/${Math.min(QUICK.koWin, G.partySize[1 - team])}` : `보유 카드 ${us.filter(u => u.alive).length}/6`}</div><div class="hcards">${
+      return `<div class="hteam" style="--tc:${TEAM_COLOR[team]}"><div class="hlabel">${TEAM_NAME[team]} · ${isQuick() ? `출전 ${us.filter(u => u.alive && !u.benched).length} · 대기 ${G.bench[team].length} · 처치 ${G.kos[team]}/${Math.min(QUICK.koWin, G.partySize[1 - team])}` : `보유 카드 ${us.filter(u => u.alive).length}/6 · 역전 카드 ${G.hands ? G.hands[team].length : 0}장`}</div><div class="hcards">${
         us.map(u => cd.pokemon(u.dex, { unit: u, mini: true, cls: (u === act ? 'active ' : '') + ((u.waitFor || u.benched) && u.alive ? 'waiting' : '') })).join('') || '<span class="hempty">카드 없음</span>'}</div></div>`;
     };
     el.innerHTML = row(0) + row(1);

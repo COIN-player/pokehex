@@ -1,6 +1,6 @@
-// 특수 이벤트 카드: 탐험 권한이 없는 포켓몬이 '탐험' 대신 이 덱에서 한 장을 뽑는다. (오프라인: 36장 덱, 다 쓰면 버린 더미를 섞는다)
-const EVENT_COLOR = { good: '#4ade80', bad: '#f87171', neutral: '#a5b4fc' };
-const EVENT_KIND_KO = { good: '행운', bad: '재난', neutral: '평범' };
+// 특수 이벤트 카드: 탐험 권한이 없는 포켓몬이 '탐험' 대신 이 덱에서 한 장을 뽑는다. (오프라인: 42장 덱, 다 쓰면 버린 더미를 섞는다)
+const EVENT_COLOR = { good: '#4ade80', bad: '#f87171', neutral: '#a5b4fc', curse: '#f472b6', comeback: '#fb923c' };
+const EVENT_KIND_KO = { good: '행운', bad: '재난', neutral: '평범', curse: '방해', comeback: '역전' };
 
 // run(u): 카드를 뽑은 포켓몬 u 기준으로 효과를 적용한다 (비동기: 선택 팝업이 있을 수 있음)
 const EVENTS = [
@@ -47,13 +47,10 @@ const EVENTS = [
       DiceFx.manual = isHumanTeam(u.team); await DiceFx.tool(d6, ITEMS[item].ko, TEAM_NAME[u.team]);
       G.bags[u.team][item]++; log(`🎲 d6=${d6} → ${ITEMS[item].ko} 획득!`, 'good');
     } },
-  { id: 'cheer', ko: '응원의 함성', icon: '📣', kind: 'good', copies: 2, text: '살아 있는 아군 전원의 공격이 1등급 오른다.',
+  { id: 'cheer', ko: '응원의 함성', icon: '📣', kind: 'good', copies: 2, text: '살아 있는 아군 전원의 명중이 1등급 오른다.',
     run: async u => { alive(u.team).forEach(a => applyStage(a, 'atk', 1)); } },
   { id: 'spring', ko: '신비한 샘물', icon: '⛲', kind: 'good', copies: 2, text: '살아 있는 아군 전원이 HP 25를 회복한다.',
     run: async u => { alive(u.team).forEach(a => heal(a, 25)); } },
-  { id: 'pp', ko: '기술 재정비', icon: '🔧', kind: 'good', copies: 1, text: '뽑은 포켓몬의 모든 기술 PP가 가득 찬다.',
-    run: async u => { u.slots.forEach(s => { if (s) s.pp = MOVES[s.id].pp; }); log(`${u.ko}의 모든 기술 PP가 회복되었다!`, 'good'); float(u, 'PP 회복', 'good'); } },
-  // ---- 평범 ----
   { id: 'lucky', ko: '행운의 별', icon: '🌟', kind: 'neutral', copies: 1, text: '카드를 한 장 더 뽑는다 (최대 3장까지 이어진다).', again: true, run: async () => { log('행운의 별! 한 장 더 뽑는다.', 'good'); } },
   { id: 'calm', ko: '평화로운 하루', icon: '☁️', kind: 'neutral', copies: 2, text: '아무 일도 일어나지 않았다.', run: async u => { log(`${u.ko}은(는) 느긋하게 쉬었다. 아무 일도 없었다.`); } },
   // ---- 재난 ----
@@ -70,8 +67,33 @@ const EVENTS = [
       if (!have.length) { damageEvent(u, 10, '도둑 포켓몬에게 얻어맞았다'); return; }
       const k = have[rnd(0, have.length - 1)]; bag[k]--; log(`도둑 포켓몬이 ${ITEMS[k].ko}을(를) 훔쳐 갔다!`, 'info');
     } },
-  { id: 'fog', ko: '짙은 안개', icon: '🌫️', kind: 'bad', copies: 1, text: '안개 속에서 길을 잃어 공격이 1등급 떨어진다.', run: async u => { applyStage(u, 'atk', -1); } },
+  { id: 'fog', ko: '짙은 안개', icon: '🌫️', kind: 'bad', copies: 1, text: '안개 속에서 길을 잃어 명중이 1등급 떨어진다.', run: async u => { applyStage(u, 'atk', -1); } },
 ];
+// ---- 방해: 재난을 상대에게 건다 (같은 재난 효과를 고른 적에게 적용) ----
+[
+  ['poison', '독 압정 뿌리기', '📌', '적 1마리를 독 상태로 만든다. 이미 상태이상이면 HP 20 피해.'],
+  ['web', '거미줄 덫', '🕸️', '적 1마리의 스피드 −1.'],
+  ['rock', '낙석 유도', '🪨', '적 1마리에게 낙석! 그 포켓몬이 d20 11 이상이면 피하고, 아니면 최대 HP의 1/8 피해.'],
+  ['shroom', '버섯 선물', '🍄', '적 1마리를 혼란에 빠뜨린다.'],
+  ['pollen', '꽃가루 살포', '🌼', '적 1마리를 마비시킨다.'],
+  ['thief', '도둑 심부름', '🦝', '상대 가방의 도구 1장(무작위)을 없앤다. 도구가 없으면 고른 적에게 HP 10 피해.'],
+  ['fog', '안개 소환', '🌫️', '적 1마리의 명중 −1.'],
+].forEach(([base, ko, icon, text]) => {
+  const run = EVENTS.find(e => e.id === base).run;
+  EVENTS.push({ id: 'x_' + base, ko, icon, kind: 'curse', copies: 1, text, run: async u => {
+    const foes = alive(1 - u.team);
+    if (!foes.length) return;
+    let t = curseTarget(u, base, foes);
+    if (isHumanTeam(u.team)) t = foes[await askChoice(`${ko}: 대상을 고르세요`, foes.map(x => ({ label: x.ko, color: TEAM_COLOR[x.team], sub: `HP ${x.hp}/${x.stats.hp}${x.status ? ' · ' + ST_KO[x.status] : ''}` })), { col: true })];
+    log(`😈 ${ko} → ${t.ko}!`, 'move'); centerOn(t);
+    await run(t);
+  } });
+});
+// 컴퓨터의 대상: 상태이상 카드는 아직 안 걸린 적 우선, 그중 HP가 가장 적은 적
+function curseTarget(u, base, foes) {
+  const fresh = foes.filter(x => (base === 'shroom' ? !x.cnf : ['poison', 'pollen'].includes(base) ? !x.status : true));
+  return (fresh.length ? fresh : foes).slice().sort((a, b) => a.hp - b.hp)[0];
+}
 const EVENT_BY_ID = Object.fromEntries(EVENTS.map(e => [e.id, e]));
 const EVENT_TOTAL = EVENTS.reduce((s, e) => s + e.copies, 0);
 
@@ -90,32 +112,6 @@ function drawEventCard() {
   return EVENT_BY_ID[G.events.pop()];
 }
 
-// 쓰러진 포켓몬마다 쓰러진 쪽이 이벤트 카드 1장을 뽑는다 (전략모드). 부정적인 카드와 아무 일도 없는 카드는 건너뛰고 좋은 카드만 나온다.
-// 카드를 받는 포켓몬은 살아 있는 아군 중 HP 비율이 가장 낮은 포켓몬.
-async function runFaintEvents() {
-  const my = G;
-  for (const team of [0, 1]) {
-    while (G.faintDraws[team] > 0) {
-      G.faintDraws[team]--;
-      const pool = alive(team); if (!pool.length || G.over) { G.faintDraws[team] = 0; break; }
-      const u = pool.slice().sort((a, b) => a.hp / a.stats.hp - b.hp / b.stats.hp)[0];
-      for (let n = 0; n < 3; n++) {   // 행운의 별은 이어서 한 장 더 (최대 3장)
-        let ev = null;
-        for (let i = 0; i < 60; i++) {
-          const c = drawEventCard(); if (!c) break;
-          if (c.kind === 'bad' || c.id === 'calm') G.eventDiscard.push(c.id); else { ev = c; break; }
-        }
-        if (!ev) { log('이벤트 카드가 없다.'); break; }
-        log(`🎴 ${TEAM_NAME[team]}: 쓰러진 포켓몬의 이벤트 카드 — ${ev.ko}: ${ev.text}`, 'good');
-        await Cards.reveal({ html: Cards.event(ev), title: '쓰러짐 이벤트 카드!', sub: `${TEAM_NAME[team]} — ${u.ko}`, color: EVENT_COLOR[ev.kind], auto: isHumanTeam(team) ? 2400 : 2800 });
-        if (G !== my) return;
-        await ev.run(u);
-        G.eventDiscard.push(ev.id);
-        if (G !== my || G.over || !ev.again) break;
-      }
-    }
-  }
-}
 // 탐험 권한이 없는 포켓몬의 탐험 결과 "이벤트 카드 얻기": 특수 이벤트 카드를 뽑아 효과를 적용한다
 async function exploreEvent(u) {
   const my = G;

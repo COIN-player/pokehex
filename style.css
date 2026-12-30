@@ -330,3 +330,8 @@ body.quick .legend { display: none; }
 .rgrid table { width: 100%; border-collapse: collapse; margin: 6px 0; }
 .rgrid th, .rgrid td { border: 1px solid #38425f; padding: 3px 7px; text-align: left; vertical-align: top; }
 .rgrid th { background: #262e47; color: #e6eaff; font-weight: 600; }
+#settings .rule-tabs { display: flex; gap: 6px; }
+#settings .rule-tabs button { flex: 1; }
+#settings .rule-tabs button.on { background: #2563eb; color: #fff; }
+#settings .rules h3 { margin-top: 0; }
+#settings .rules > .rgrid, #settings .rgrid { grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }

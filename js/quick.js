@@ -56,7 +56,7 @@ async function draftPokemon(team, choose = false) {
       if (isHumanTeam(team)) {
         pick = await askChoice(`${TEAM_NAME[team]}: ${TYPE_KO[type]} 속성 후보 중 한 마리를 고르세요`, cands.map(id => ({
           label: DEX[id].ko, color: TYPE_COLOR[DEX[id].types[0]],
-          sub: `${DEX[id].types.map(t => TYPE_KO[t]).join('/')} · HP ${hpOf(id)} · 공격 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}`,
+          sub: `${DEX[id].types.map(t => TYPE_KO[t]).join('/')} · HP ${hpOf(id)} · 명중 ${sg(BG[id].attack)} · 방어 ${sg(BG[id].defense)} · 스피드 ${sg(BG[id].speed)}`,
         })), { col: true, sub: '고르지 않은 포켓몬은 덱 맨 아래로 돌아갑니다' });
         if (G !== my) return null;
       } else {   // 컴퓨터: 능력치 합 + 이미 나온 상대 포켓몬에 대한 상성
